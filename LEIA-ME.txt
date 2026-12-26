@@ -1,4 +1,4 @@
-AUTOS | PJe Offline — versão 0.3.0
+AUTOS | PJe Offline — versão 0.3.1
 
 No Windows, extraia o ZIP e execute Iniciar.bat. É necessário ter
 Python 3 com Tkinter. Na primeira execução, se necessário, o iniciador
@@ -15,6 +15,16 @@ consta no nome do PDF, total de páginas e a última página lida.
 Clique na miniatura para retomar a leitura. No leitor, use Biblioteca
 para voltar à tela inicial. As anotações e os favoritos do mesmo PDF
 ficam disponíveis também na cópia importada.
+
+Use a barra lateral para abrir Peças do processo (F4), Buscar no PDF,
+Favoritos, Mão (H) e Anotações (F6). Para ampliar o PDF, recolha os
+painéis abertos clicando novamente nos ícones. A partir de 1.350 pixels
+de largura, você pode exibir as peças e as anotações simultaneamente.
+Nas janelas menores, abrir um desses painéis recolhe o outro.
+Use o menu de três pontos no alto à direita para importar, exportar,
+corrigir divisões e consultar os detalhes da leitura.
+
+Em Peças do processo, filtre por ID, nome ou data.
 Se o PDF vier com os documentos mais recentes primeiro, selecione
 Inverter ordem do PDF. Capa e índice continuam no topo em qualquer ordem.
 As opções por data usam as datas reconhecidas no índice. Peças sem
@@ -25,8 +35,10 @@ aparecem em uma seção própria e capa e índice continuam no topo.
 
 Selecione uma peça e role verticalmente para ler as páginas em sequência.
 O contador acompanha a rolagem e volta a 1 ao abrir outra peça.
-Digite o número local e pressione Enter para ir diretamente à página.
-Use + e − para zoom. A busca filtra por ID, nome e data.
+Na barra inferior, digite o número da página da peça ou do PDF inteiro
+no campo correspondente e pressione Enter. O zoom se adapta à largura
+disponível até você escolher uma porcentagem ou usar + e −. Para voltar
+ao ajuste automático, escolha Ajustar na lista de zoom.
 Pressione H ou clique em Mão (H), segure o botão esquerdo e arraste.
 Com a Mão desativada, arraste sobre o texto de uma página para
 selecionar palavras. Use Copiar texto ou Ctrl+C. A seleção usa a camada
@@ -50,9 +62,13 @@ atual. Use duplo clique ou Ir à página para voltar a um favorito.
 Os favoritos ficam salvos localmente para o mesmo PDF, sem depender
 do OCR. Uma nova exportação tem seus próprios marcadores.
 
-Clique em Anotações para escrever uma nota na página atual. Use
-Salvar anotação ou Ctrl+S. A lista mostra as notas do PDF e permite
-reabri-las com duplo clique. Use Ir à página para voltar ao ponto anotado.
+O painel Anotações acompanha a página visível. Clique em Salvar anotação
+ou use Ctrl+S para gravar a nota da página atual. Ao mudar de página,
+o texto em edição continua como rascunho na página em que você começou
+a escrever. Clique na prévia de outra nota para ir à página dela.
+Ao voltar à biblioteca ou sair com rascunhos, o leitor pergunta se
+você quer salvá-los. As datas exibidas indicam a última gravação da nota.
+As notas antigas recebem uma data quando você as salvar novamente.
 Há uma nota por página. As notas ficam no perfil do Windows e são
 recuperadas ao reabrir o mesmo arquivo, mesmo que ele seja renomeado.
 Uma nova exportação com conteúdo diferente tem seu próprio conjunto
@@ -73,6 +89,11 @@ Ao fechar o leitor ou abrir outro PDF, as correções são descartadas
 mediante confirmação.
 
 Histórico de versões
+
+0.3.1
+- Leitor com barra lateral, painel de anotações e lista de peças recolhível.
+- Navegação pela página da peça ou do PDF e ajuste de largura automático.
+- Rascunhos por página e confirmação de salvamento ao sair da leitura.
 
 0.3.0
 - Biblioteca local com miniaturas, cópia do PDF e deduplicação.

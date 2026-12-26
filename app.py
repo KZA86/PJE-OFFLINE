@@ -15,6 +15,8 @@ from datetime import datetime
 from time import perf_counter
 
 from library import LibraryHome, LocalLibrary
+from reader_ui import (BOLD, BRICK, CANVAS, FONT, HEADING, HOVER, ICONS, INK, PAPER,
+                       RULE, STRIP, NotesPanel, action, divider, icon, label)
 
 FOOTER = re.compile(r'Num\.\s*(\d+)\s*[-–]\s*P[aá]g\.\s*(\d+)', re.I)
 INDEX_DATE = re.compile(r'\d{2}/\d{2}/\d{4}')
@@ -274,6 +276,17 @@ class PageRecords:
                 'PRIMARY KEY (document, page))'
             )
 
+            columns = {row[1] for row in database.execute('PRAGMA table_info(notes)')}
+            if 'updated' not in columns:
+                database.execute('ALTER TABLE notes ADD COLUMN updated TEXT')
+
+    def note_dates(self):
+        with closing(sqlite3.connect(self.path)) as database:
+            return dict(database.execute(
+                'SELECT page, updated FROM notes WHERE document = ? AND updated IS NOT NULL',
+                (self.document_key,),
+            ))
+
     def favorites(self):
         with closing(sqlite3.connect(self.path)) as database, database:
             database.execute(
@@ -303,141 +316,22 @@ class PageRecords:
             ))
 
     def save(self, page, body):
+        self.save_many({page: body})
+
+    def save_many(self, changes):
+        today = datetime.now().strftime('%d/%m/%Y')
         with closing(sqlite3.connect(self.path)) as database, database:
-            database.execute(
-                'INSERT INTO notes (document, page, body) VALUES (?, ?, ?) '
-                'ON CONFLICT (document, page) DO UPDATE SET body = excluded.body',
-                (self.document_key, page, body),
+            database.executemany(
+                'INSERT INTO notes (document, page, body, updated) VALUES (?, ?, ?, ?) '
+                'ON CONFLICT (document, page) DO UPDATE SET body = excluded.body, updated = excluded.updated',
+                [(self.document_key, page, body, today) for page, body in changes.items()],
             )
+        return today
 
     def delete(self, page):
         with closing(sqlite3.connect(self.path)) as database, database:
             database.execute('DELETE FROM notes WHERE document = ? AND page = ?',
                              (self.document_key, page))
-
-
-class NotesDialog:
-    def __init__(self, app, store, page):
-        self.app = app
-        self.store = store
-        self.notes = store.list()
-        self.window = tk.Toplevel(app.r)
-        self.window.title('Anotações do PDF')
-        self.window.geometry('740x460')
-        self.window.transient(app.r)
-        self.window.protocol('WM_DELETE_WINDOW', self.close)
-        self.window.bind('<Escape>', self.close)
-        self.window.bind('<Control-s>', self.save)
-
-        editor = ttk.Frame(self.window, padding=8)
-        editor.pack(fill='both', expand=True)
-        self.title = ttk.Label(editor)
-        self.title.pack(anchor='w', pady=(0, 4))
-        self.text = tk.Text(editor, wrap='word', height=9)
-        self.text.pack(fill='both', expand=True)
-        buttons = ttk.Frame(editor)
-        buttons.pack(fill='x', pady=(6, 0))
-        ttk.Button(buttons, text='Salvar anotação', command=self.save).pack(side='left')
-        self.delete_button = ttk.Button(buttons, text='Excluir anotação', command=self.delete)
-        self.delete_button.pack(side='left', padx=6)
-        ttk.Button(buttons, text='Ir à página', command=self.go_to_page).pack(side='left')
-        self.status = ttk.Label(buttons)
-        self.status.pack(side='left', padx=8)
-
-        listing = ttk.Frame(self.window, padding=(8, 0, 8, 8))
-        listing.pack(fill='both', expand=True)
-        self.listing = ttk.Treeview(listing, columns=('page', 'preview'),
-                                    show='headings', selectmode='browse', height=5)
-        self.listing.heading('page', text='Pág. PDF')
-        self.listing.heading('preview', text='Anotação (duplo clique para abrir)')
-        self.listing.column('page', width=85, stretch=False)
-        self.listing.column('preview', width=560)
-        self.listing.bind('<Double-1>', self.open_note)
-        self.listing.bind('<Return>', self.open_note)
-        scrollbar = ttk.Scrollbar(listing, orient='vertical', command=self.listing.yview)
-        self.listing.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side='right', fill='y')
-        self.listing.pack(side='left', fill='both', expand=True)
-
-        self.fill_list()
-        self.load(page)
-        self.window.grab_set()
-
-    def fill_list(self):
-        self.listing.delete(*self.listing.get_children())
-        for page, body in sorted(self.notes.items()):
-            preview = ' '.join(body.split())
-            self.listing.insert('', 'end', iid=str(page),
-                                values=(page + 1, preview[:150] + ('…' if len(preview) > 150 else '')))
-
-    def load(self, page):
-        self.page = page
-        self.original = self.notes.get(page, '')
-        _, group = self.app.find_pdf_page(page)
-        self.title.config(text=f'Página {page + 1} do PDF • ID {group["id"]}')
-        self.text.delete('1.0', 'end')
-        self.text.insert('1.0', self.original)
-        self.delete_button.configure(state='normal' if self.original else 'disabled')
-        self.status.config(text='')
-        if self.listing.exists(str(page)):
-            self.listing.selection_set(str(page))
-            self.listing.see(str(page))
-        self.text.focus_set()
-
-    def draft(self):
-        return self.text.get('1.0', 'end-1c')
-
-    def can_leave(self):
-        return self.draft() == self.original or messagebox.askyesno(
-            'Anotação sem salvar', 'Descartar as alterações desta anotação?', parent=self.window,
-        )
-
-    def open_note(self, event):
-        selection = self.listing.selection()
-        row = self.listing.identify_row(event.y) if event.type == tk.EventType.ButtonPress else (
-            selection[0] if selection else ''
-        )
-        if row and int(row) != self.page and self.can_leave():
-            self.load(int(row))
-        return 'break'
-
-    def save(self, _=None):
-        body = self.draft()
-        if not body.strip():
-            self.status.config(text='Digite uma anotação ou use Excluir anotação.')
-            return 'break'
-        try:
-            self.store.save(self.page, body)
-        except sqlite3.Error as error:
-            messagebox.showerror('Erro ao salvar', str(error), parent=self.window)
-            return 'break'
-        self.notes[self.page] = body
-        self.fill_list()
-        self.load(self.page)
-        self.status.config(text='Anotação salva.')
-        return 'break'
-
-    def delete(self):
-        if not messagebox.askyesno('Excluir anotação', 'Excluir a anotação desta página?',
-                                   parent=self.window):
-            return
-        try:
-            self.store.delete(self.page)
-        except sqlite3.Error as error:
-            messagebox.showerror('Erro ao excluir', str(error), parent=self.window)
-            return
-        self.notes.pop(self.page, None)
-        self.fill_list()
-        self.load(self.page)
-
-    def close(self, _=None):
-        if self.can_leave():
-            self.window.destroy()
-
-    def go_to_page(self):
-        if self.can_leave():
-            self.window.destroy()
-            self.app.show_pdf_page(self.page)
 
 
 class FavoritesDialog:
@@ -525,7 +419,14 @@ class FavoritesDialog:
 
 class App:
     def __init__(self,root):
-        self.r=root;root.title('Autos • PJe Offline');root.geometry('1250x800');root.configure(bg='#eeeae1'); self.doc=None;self.groups=[];self.g=None;self.pos=0;self.zoom=1.
+        self.r = root
+        root.title('Autos • PJe Offline')
+        root.geometry('1250x800')
+        root.configure(bg=STRIP)
+        self.doc = self.g = None
+        self.groups = []
+        self.pos = 0
+        self.zoom = 1.
         self.tops = []
         self.sizes = []
         self.tiles = {}
@@ -544,7 +445,9 @@ class App:
         self.library_key = None
         self.position_job = None
         self.pending_position = None
-        self.reader = ttk.Frame(root)
+        self.reader = tk.Frame(root, bg=RULE)
+        self.message_job = None
+        self.notes_unavailable = False
         self.dragging = False
         self.auto_anchor = None
         self.auto_marker = None
@@ -553,35 +456,17 @@ class App:
         self.auto_row_offset = 0.0
         self.division_history = []
         self.index_alerts = 0
-        bar=ttk.Frame(self.reader,padding=10);bar.pack(fill='x')
-        ttk.Button(bar, text='Biblioteca', command=self.show_library).pack(side='left')
-        ttk.Button(bar, text='Importar PDF', command=self.open).pack(side='left', padx=(8, 0))
-        correction = ttk.Menubutton(bar, text='Corrigir divisões')
-        correction_menu = tk.Menu(correction, tearoff=False, postcommand=self.update_correction_menu)
-        correction_menu.add_command(label='Dividir na página atual…', command=self.split_group)
-        correction_menu.add_command(label='Unir à peça anterior no PDF…', command=lambda: self.merge_group(-1))
-        correction_menu.add_command(label='Unir à próxima peça no PDF…', command=lambda: self.merge_group(1))
-        correction_menu.add_command(label='Alterar ID da peça…', command=self.edit_group_id)
-        correction_menu.add_separator()
-        correction_menu.add_command(label='Desfazer última correção', command=self.undo_division)
-        self.correction_menu = correction_menu
-        correction.configure(menu=correction_menu)
-        correction.pack(side='left', padx=(8, 0))
-        self.copy_text_button = ttk.Button(bar, text='Copiar texto', command=self.copy_text,
-                                           state='disabled')
-        self.copy_text_button.pack(side='left', padx=(8, 0))
-        self.ocr_button = ttk.Button(bar, text='OCR da página', command=self.start_ocr,
-                                     state='disabled')
-        self.ocr_button.pack(side='left', padx=(8, 0))
-        ttk.Button(bar, text='Buscar no PDF', command=self.show_content_search).pack(
-            side='left', padx=(8, 0),
-        )
-        ttk.Button(bar, text='Anotações', command=self.show_notes).pack(side='left', padx=(8, 0))
-        ttk.Button(bar, text='Favoritos', command=self.show_favorites).pack(side='left', padx=(8, 0))
-        self.status=ttk.Label(bar,text='Abra um PDF integral do PJe');self.status.pack(side='left',padx=15)
         root.protocol('WM_DELETE_WINDOW', self.close)
-        split=ttk.Panedwindow(self.reader,orient='horizontal');split.pack(fill='both',expand=True);left=ttk.Frame(split,padding=8);right=ttk.Frame(split,padding=8);split.add(left,weight=1);split.add(right,weight=3)
-        self.q=tk.StringVar();e=ttk.Entry(left,textvariable=self.q);e.pack(fill='x');self.q.trace_add('write',lambda *_:self.populate());self.order=tk.StringVar(value=ORIGINAL);c=ttk.Combobox(left,textvariable=self.order,values=[ORIGINAL,REVERSED,OLDEST,NEWEST],state='readonly');c.pack(fill='x',pady=5);c.bind('<<ComboboxSelected>>',lambda _:self.populate())
+        left, right = self.build_reader()
+        self.q = tk.StringVar()
+        self.filter_entry = ttk.Entry(left, textvariable=self.q, font=FONT)
+        self.filter_entry.pack(fill='x', ipady=3)
+        self.q.trace_add('write', lambda *_: self.populate())
+        self.order = tk.StringVar(value=ORIGINAL)
+        order_box = ttk.Combobox(left, textvariable=self.order, values=[ORIGINAL, REVERSED, OLDEST, NEWEST],
+                                 state='readonly', font=FONT)
+        order_box.pack(fill='x', pady=7)
+        order_box.bind('<<ComboboxSelected>>', lambda _: self.populate())
         self.group_by_date = tk.BooleanVar(value=False)
         ttk.Checkbutton(left, text='Agrupar por data', variable=self.group_by_date,
                         command=self.populate).pack(anchor='w', pady=(0, 5))
@@ -590,7 +475,11 @@ class App:
         listing.grid_propagate(False)
         listing.columnconfigure(0, weight=1)
         listing.rowconfigure(0, weight=1)
-        self.tree = ttk.Treeview(listing, columns=('date', 'n', 'id', 'document'), show='headings',
+        style = ttk.Style(root)
+        style.configure('Pieces.Treeview', rowheight=28, font=('Segoe UI', -13),
+                        background=PAPER, fieldbackground=PAPER, foreground=INK)
+        style.map('Pieces.Treeview', background=[('selected', BRICK)], foreground=[('selected', 'white')])
+        self.tree = ttk.Treeview(listing, style='Pieces.Treeview', columns=('date', 'n', 'id', 'document'), show='headings',
                                  selectmode='browse')
         self.tree.heading('#0', text='Data')
         self.tree.column('#0', width=115, stretch=False)
@@ -605,22 +494,18 @@ class App:
         list_x.grid(row=1, column=0, sticky='ew')
         self.tree.configure(yscrollcommand=list_y.set, xscrollcommand=list_x.set)
         self.tree.bind('<<TreeviewSelect>>', self.select)
-        self.tree_font = tkfont.nametofont('TkDefaultFont')
-        nav=ttk.Frame(right);nav.pack(fill='x');self.title=ttk.Label(nav,text='',wraplength=650);self.title.pack(fill='x');controls=ttk.Frame(nav);controls.pack(fill='x',pady=6)
-        for label,cmd in [('◀',lambda:self.move(-1)),('▶',lambda:self.move(1)),('−',lambda:self.scale(.8)),('+',lambda:self.scale(1.25)),('Copiar ID/pág.',self.copy),('Exportar peça',self.export)]:ttk.Button(controls,text=label,command=cmd).pack(side='left')
-        ttk.Checkbutton(controls, text='Mão (H)', variable=self.hand_mode,
-                        command=self.update_cursor).pack(side='left', padx=5)
-        self.pageno=tk.StringVar();en=ttk.Entry(controls,textvariable=self.pageno,width=6);en.pack(side='left',padx=5);en.bind('<Return>',self.jump);self.count=ttk.Label(controls);self.count.pack(side='left')
+        self.tree_font = tkfont.Font(root=root, family='Segoe UI', size=-13)
+        self.id_width = 88
+        self.build_navigation(right)
         area = ttk.Frame(right)
         area.pack(fill='both', expand=True)
-        self.canvas = tk.Canvas(area, bg='#d8d5ce', highlightthickness=0,
+        self.canvas = tk.Canvas(area, bg=CANVAS, highlightthickness=0,
                                 takefocus=True, xscrollincrement=1, yscrollincrement=1)
         ys = ttk.Scrollbar(area, orient='vertical', command=self.canvas.yview)
         xs = ttk.Scrollbar(area, orient='horizontal', command=self.canvas.xview)
         self.canvas.configure(yscrollcommand=lambda first, last: self.on_scroll(ys, first, last),
-                              xscrollcommand=xs.set)
+                              xscrollcommand=lambda first, last: self.horizontal_scroll(xs, first, last))
         ys.pack(side='right', fill='y')
-        xs.pack(side='bottom', fill='x')
         self.canvas.pack(fill='both', expand=True)
         self.canvas.bind('<MouseWheel>', self.wheel)
         self.canvas.bind('<Configure>', self.resize)
@@ -638,10 +523,333 @@ class App:
         root.bind('<KeyPress-H>', self.toggle_hand)
         root.bind('<Escape>', self.stop_auto_scroll)
         root.bind('<Control-f>', self.show_content_search)
+        self.reader.bind('<Configure>', self.adapt_reader)
+        self.r.bind('<F4>', self.toggle_piece_shortcut)
+        self.r.bind('<F6>', self.toggle_note_shortcut)
+        root.bind('<Control-s>', self.save_current_note)
         self.library_home = LibraryHome(root, self.open_library_entry, self.open)
         self.show_library()
 
+    def build_reader(self):
+        self.r.minsize(880, 565)
+        self.reader.configure(bg=RULE)
+        self.reader.columnconfigure(2, weight=1)
+        self.reader.rowconfigure(1, weight=1)
+        self.auto_fit = True
+        self.fit_job = None
+        self.file_title = tk.StringVar()
+        self.process_title = ''
+        self.case_font = tkfont.Font(family='Segoe UI', size=-16)
+        self.percent = tk.StringVar(value='100%')
+        self.pdf_number = tk.StringVar()
+        self.pageno = tk.StringVar()
+
+        self.header = header = tk.Frame(self.reader, bg=STRIP, height=48, padx=13)
+        header.grid(row=0, column=0, columnspan=4, sticky='ew', pady=(0, 1))
+        header.pack_propagate(False)
+        brand = label(header, 'PJe', ('Segoe UI', -20, 'bold'))
+        brand.config(fg=BRICK)
+        brand.pack(side='left')
+        label(header, ' Offline', ('Segoe UI', -20, 'bold')).pack(side='left', padx=(0, 9))
+        divider(header)
+        icon(header, 'library', 'Biblioteca', self.show_library).pack(side='left')
+        action(header, 'Biblioteca', self.show_library).pack(side='left')
+        divider(header)
+        self.tools_button = icon(header, 'menu', 'Mais ferramentas', self.open_tools)
+        self.tools_button.pack(side='right')
+        self.tools_menu = tk.Menu(self.tools_button, tearoff=False, font=FONT)
+        self.tools_menu.add_command(label='Importar PDF…', command=self.open)
+        self.tools_menu.add_command(label='Exportar peça…', command=self.export)
+        self.correction_menu = tk.Menu(self.tools_menu, tearoff=False,
+                                       postcommand=self.update_correction_menu)
+        for name, fn in [('Dividir na página atual…', self.split_group),
+                         ('Unir à peça anterior no PDF…', lambda: self.merge_group(-1)),
+                         ('Unir à próxima peça no PDF…', lambda: self.merge_group(1)),
+                         ('Alterar ID da peça…', self.edit_group_id)]:
+            self.correction_menu.add_command(label=name, command=fn)
+        self.correction_menu.add_separator()
+        self.correction_menu.add_command(label='Desfazer última correção', command=self.undo_division)
+        self.tools_menu.add_cascade(label='Corrigir divisões', menu=self.correction_menu)
+        self.tools_menu.add_command(label='Detalhes da leitura', command=lambda: messagebox.showinfo(
+            'Leitura do PDF', self.document_status(), parent=self.r))
+        self.tools_menu.add_checkbutton(label='Mão (H)', variable=self.hand_mode,
+                                        command=self.update_cursor)
+        self.tools_menu.add_command(label='Ajustar largura', command=self.fit_width)
+        self.tools_menu.add_command(label='Anotações', command=self.toggle_notes, accelerator='F6')
+        self.tools_menu.add_command(label='Copiar ID e página', command=self.copy)
+        self.tools_menu.add_command(label='Copiar texto selecionado', command=self.copy_text, accelerator='Ctrl+C')
+        self.tools_menu.add_command(label='OCR da página', command=self.start_ocr)
+        self.ocr_menu_index = self.tools_menu.index('end')
+        self.today = label(header, datetime.now().strftime('%d/%m/%Y'), font=('Segoe UI', -16))
+        self.today.pack(side='right', padx=12)
+        search = tk.Frame(header, bg='white', highlightthickness=1, highlightbackground=RULE)
+        search.pack(side='right', padx=12)
+        icon(search, 'search', 'Buscar no PDF (Ctrl+F)', self.show_content_search, 16).pack(side='left')
+        self.search_action = action(search, 'Buscar no PDF', self.show_content_search, anchor='w', width=16)
+        self.search_action.pack(side='left')
+        zoom = tk.Frame(header, bg=STRIP)
+        zoom.pack(side='right', padx=4)
+        icon(zoom, 'minus', 'Diminuir zoom', lambda: self.scale(.8)).pack(side='left')
+        self.zoom_box = ttk.Combobox(zoom, textvariable=self.percent, width=7, font=FONT,
+                                     values=('Ajustar', '50%', '75%', '90%', '100%', '110%',
+                                             '125%', '150%', '200%', '250%', '300%'))
+        self.zoom_box.pack(side='left', padx=3)
+        self.zoom_box.bind('<<ComboboxSelected>>', self.change_zoom)
+        self.zoom_box.bind('<Return>', self.change_zoom)
+        icon(zoom, 'plus', 'Aumentar zoom', lambda: self.scale(1.25)).pack(side='left')
+        label(header, ICONS['file'], ('Segoe MDL2 Assets', -17)).pack(side='left', padx=(6, 8))
+        self.case_label = label(header, textvariable=self.file_title, font=self.case_font)
+        self.case_label.pack(side='left', fill='x', expand=True)
+        self.case_label.bind('<Configure>', self.fit_case_title)
+
+        self.rail = tk.Frame(self.reader, bg=STRIP, width=56)
+        self.rail.grid(row=1, column=0, sticky='nsw')
+        self.rail.pack_propagate(False)
+        self.rail_buttons = {}
+        for name, hint, callback in [
+            ('pieces', 'Peças do processo', self.toggle_pieces),
+            ('search', 'Buscar no PDF (Ctrl+F)', self.show_content_search),
+            ('favorites', 'Favoritos', self.show_favorites),
+            ('hand', 'Mão (H)', self.switch_hand),
+            ('notes', 'Anotações', self.toggle_notes),
+        ]:
+            button = icon(self.rail, name, hint, callback, 20)
+            button.pack(fill='x', padx=6, pady=(7, 1), ipady=4)
+            self.rail_buttons[name] = button
+        self.hand_mode.trace_add('write', lambda *_: self.update_rail())
+        self.pieces = tk.Frame(self.reader, bg=PAPER, width=400, padx=10, pady=8)
+        self.pieces.pack_propagate(False)
+        left = self.pieces
+        top = tk.Frame(left, bg=PAPER)
+        top.pack(fill='x', pady=(0, 7))
+        label(top, 'Peças do processo', HEADING).pack(side='left')
+        icon(top, 'shrink', 'Recolher peças', self.toggle_pieces).pack(side='right')
+        label(left, 'Buscar ID, nome ou data', ('Segoe UI', -13)).pack(anchor='w', pady=(0, 3))
+        self.notes_panel = NotesPanel(self.reader, self)
+        self.notes_panel.grid(row=1, column=3, sticky='nsew', padx=(1, 0))
+        self.update_rail()
+        right = tk.Frame(self.reader, bg=PAPER)
+        right.grid(row=1, column=2, sticky='nsew')
+        self.workspace = right
+        return left, right
+
+    def build_navigation(self, right):
+        nav = tk.Frame(right, bg=PAPER, height=44, padx=10)
+        nav.pack(fill='x')
+        nav.pack_propagate(False)
+        label(nav, ICONS['file'], ('Segoe MDL2 Assets', -18)).pack(side='left', padx=(6, 10))
+        self.copy_text_button = ttk.Button(nav, text='Copiar texto', command=self.copy_text,
+                                           state='disabled')
+        self.nav = nav
+        nav.bind('<Configure>', self.fit_navigation)
+        self.ocr_button = action(nav, 'OCR da página', self.start_ocr, state='disabled')
+        self.ocr_button.pack(side='right', padx=3)
+        copy_frame = self.copy_frame = tk.Frame(nav, bg=PAPER)
+        copy_frame.pack(side='right')
+        icon(copy_frame, 'copy', 'Copiar ID e página', self.copy, 16).pack(side='left')
+        action(copy_frame, 'Copiar ID/pág.', self.copy, padx=4).pack(side='left')
+        self.piece_id = label(nav)
+        self.title_font = tkfont.Font(family='Segoe UI', size=-17, weight='bold')
+        self.title = label(nav, font=self.title_font)
+        self.title.pack(side='left')
+        self.piece_id.pack(side='left', padx=(12, 4))
+        self.status = label(right, font=('Segoe UI', -13))
+        self.status.config(fg=BRICK, padx=10, pady=4)
+        self.footer_font = tkfont.Font(family='Segoe UI', size=-15)
+        self.footer = tk.Frame(right, bg=STRIP, height=49)
+        self.footer.pack(side='bottom', fill='x')
+        self.footer.pack_propagate(False)
+        controls = tk.Frame(self.footer, bg=STRIP)
+        controls.pack(expand=True)
+        icon(controls, 'back', 'Página anterior da peça', lambda: self.move(-1), 15).pack(side='left')
+        label(controls, 'Peça', self.footer_font).pack(side='left', padx=(6, 8))
+        self.local_input = ttk.Spinbox(controls, from_=1, to=1, width=5, justify='center',
+                                       font=self.footer_font, textvariable=self.pageno, command=self.jump)
+        self.local_input.pack(side='left', ipady=2)
+        self.local_input.bind('<Return>', self.jump)
+        self.count = label(controls, font=self.footer_font)
+        self.count.pack(side='left', padx=(8, 6))
+        icon(controls, 'next', 'Próxima página da peça', lambda: self.move(1), 15).pack(side='left')
+        divider(controls)
+        label(controls, 'PDF', self.footer_font).pack(side='left', padx=(9, 8))
+        self.global_input = ttk.Spinbox(controls, from_=1, to=1, width=6, justify='center',
+                                        font=self.footer_font, textvariable=self.pdf_number, command=self.jump_pdf)
+        self.global_input.pack(side='left', ipady=2)
+        self.global_input.bind('<Return>', self.jump_pdf)
+        self.pdf_count = label(controls, font=self.footer_font)
+        self.pdf_count.pack(side='left', padx=(8, 0))
+
+    def fit_navigation(self, _=None):
+        available = self.nav.winfo_width()
+        actions = ((self.copy_text_button, available >= 640 and self.text_page is not None),
+                   (self.ocr_button, available >= 710), (self.copy_frame, available >= 490))
+        for button, visible in actions:
+            if visible:
+                button.pack(side='right', padx=3, before=self.title)
+            else:
+                button.pack_forget()
+        if self.g:
+            space = available - self.piece_id.winfo_reqwidth() - 83
+            space -= sum(widget.winfo_reqwidth() + 6 for widget, on in actions if on)
+            name = self.g['name']
+            if self.title_font.measure(name) > space:
+                length = min(len(name), max(1, space // 4))
+                while length > 1 and self.title_font.measure(name[:length] + '…') > space:
+                    length -= 1
+                name = name[:length].rstrip() + '…'
+            self.title.config(text=name)
+
+    def open_tools(self):
+        self.tools_menu.tk_popup(self.tools_button.winfo_rootx(),
+                                 self.tools_button.winfo_rooty() + self.tools_button.winfo_height())
+
+    def switch_hand(self):
+        self.stop_drag()
+        self.hand_mode.set(not self.hand_mode.get())
+        self.update_cursor()
+
+    def update_rail(self):
+        for name, active in [('pieces', self.pieces.winfo_manager()),
+                             ('hand', self.hand_mode.get()), ('notes', self.notes_panel.winfo_manager())]:
+            self.rail_buttons[name].config(bg=BRICK if active else STRIP, fg='white' if active else INK,
+                                          activebackground='#73281b' if active else HOVER,
+                                          activeforeground='white' if active else INK)
+
+    def toggle_piece_shortcut(self, _):
+        if self.reader.winfo_ismapped():
+            self.toggle_pieces()
+            return 'break'
+
+    def toggle_note_shortcut(self, _):
+        if self.reader.winfo_ismapped():
+            self.toggle_notes()
+            return 'break'
+
+    def toggle_pieces(self):
+        self.stop_auto_scroll()
+        if self.pieces.winfo_manager():
+            self.pieces.grid_remove()
+            self.canvas.focus_set()
+        else:
+            if self.reader.winfo_width() < 1350:
+                self.notes_panel.grid_remove()
+            self.pieces.grid(row=1, column=1, sticky='nsew', padx=(1, 1))
+            selection = self.tree.selection()
+            if selection:
+                self.tree.see(selection[0])
+        self.update_rail()
+
+    def toggle_notes(self):
+        if self.notes_panel.winfo_manager():
+            self.notes_panel.grid_remove()
+            self.canvas.focus_set()
+            self.update_rail()
+        else:
+            self.show_notes()
+
+    def adapt_reader(self, event):
+        if event.widget is not self.reader:
+            return
+        width = event.width
+        if width < 1350 and self.pieces.winfo_manager() and self.notes_panel.winfo_manager():
+            self.pieces.grid_remove()
+            self.update_rail()
+        self.notes_panel.configure(width=max(282, min(450, round(width * .285))))
+        wide = width >= 1400
+        self.notes_panel.set_wide(wide, event.height)
+        self.nav.configure(height=50 if wide else 44)
+        self.footer.configure(height=56 if wide else 49)
+        self.footer_font.configure(size=-18 if wide else -15)
+        self.rail.configure(width=66 if wide else 56)
+        self.header.configure(height=53 if wide else 48)
+        for button in self.rail_buttons.values():
+            button.configure(font=('Segoe MDL2 Assets', -23 if wide else -20))
+        self.pieces.configure(width=max(335, min(490, round(width * .34))))
+        if width < 1080:
+            self.today.pack_forget()
+        elif not self.today.winfo_manager():
+            self.today.pack(side='right', after=self.tools_button, padx=12)
+        if width < 1010:
+            self.search_action.pack_forget()
+        elif not self.search_action.winfo_manager():
+            self.search_action.pack(side='left')
+
+    def fit_case_title(self, _=None):
+        available = max(0, self.case_label.winfo_width() - 6)
+        title = self.process_title
+        if self.case_font.measure(title) > available:
+            length = min(len(title), available // 4)
+            while length and self.case_font.measure(title[:length] + '…') > available:
+                length -= 1
+            title = title[:length] + '…'
+        if title != self.file_title.get():
+            self.file_title.set(title)
+
+    def jump_pdf_to(self, number):
+        if self.doc:
+            target = max(1, min(number, len(self.doc))) - 1
+            if self.g and target in self.g['pages']:
+                self.go_to(self.g['pages'].index(target))
+            else:
+                self.show_pdf_page(target)
+
+    def jump_pdf(self, _=None):
+        try:
+            self.jump_pdf_to(int(self.pdf_number.get()))
+        except ValueError:
+            self.pdf_number.set(str(self.g['pages'][self.pos] + 1))
+        return 'break'
+
+    def change_zoom(self, _=None):
+        value = self.percent.get().strip().rstrip('%')
+        if value == 'Ajustar':
+            self.fit_width()
+        else:
+            try:
+                self.set_zoom(float(value.replace(',', '.')) / 100)
+            except ValueError:
+                self.percent.set(f'{self.zoom:.0%}')
+        self.canvas.focus_set()
+        return 'break'
+
+    def set_zoom(self, zoom):
+        self.auto_fit = False
+        self.apply_zoom(zoom)
+
+    def apply_zoom(self, zoom):
+        zoom = max(.3, min(3, zoom))
+        self.percent.set(f'{zoom:.0%}')
+        if self.zoom != zoom:
+            self.zoom = zoom
+            if self.g:
+                # Keep the current line in view when a side panel changes the page width.
+                fraction = (self.canvas.canvasy(0) + 12 - self.tops[self.pos]) / self.sizes[self.pos][1]
+                self.build_layout(self.pos)
+                if fraction > 0:
+                    y = self.tops[self.pos] - 12 + round(self.sizes[self.pos][1] * fraction)
+                    self.canvas.yview_moveto(y / self.scroll_height())
+
+    def fit_width(self):
+        self.auto_fit = True
+        if self.g and self.canvas.winfo_width() > 1:
+            width = self.doc[self.g['pages'][self.pos]].rect.width
+            self.apply_zoom(self.canvas.winfo_width() * .834 / width)
+
+    def tell(self, text):
+        self.status.config(text=text)
+        self.status.pack(before=self.footer, side='bottom', fill='x')
+        if self.message_job is not None:
+            self.r.after_cancel(self.message_job)
+        self.message_job = self.r.after(5500, self.hide_message)
+
+    def hide_message(self):
+        self.message_job = None
+        self.status.pack_forget()
+
+
     def show_library(self):
+        if not self.confirm_notes():
+            return
         self.stop_auto_scroll()
         self.save_reading_position()
         if self.content_search:
@@ -659,7 +867,10 @@ class App:
     def show_reader(self):
         self.library_home.pack_forget()
         self.reader.pack(fill='both', expand=True)
+        self.today.configure(text=datetime.now().strftime('%d/%m/%Y'))
         self.r.update_idletasks()
+        if self.g:
+            self.canvas.focus_set()
 
     def save_reading_position(self):
         if self.position_job is not None:
@@ -670,12 +881,12 @@ class App:
             try:
                 self.library.save_position(key, page)
             except sqlite3.Error:
-                self.status.config(text='Não foi possível salvar a posição de leitura.')
+                self.tell('Não foi possível salvar a posição de leitura.')
             else:
                 self.pending_position = None
 
     def toggle_hand(self, event):
-        if event.widget.winfo_class() not in ('TEntry', 'Entry', 'Text', 'TCombobox'):
+        if event.widget.winfo_class() not in ('TEntry', 'Entry', 'Text', 'TCombobox', 'TSpinbox'):
             self.stop_drag()
             self.hand_mode.set(not self.hand_mode.get())
             self.update_cursor()
@@ -724,6 +935,8 @@ class App:
         self.text_words = []
         self.canvas.delete('text_selection')
         self.copy_text_button.state(['disabled'])
+        if self.copy_text_button.winfo_manager():
+            self.fit_navigation()
 
     def start_text_selection(self, event):
         self.clear_text_selection()
@@ -757,6 +970,7 @@ class App:
         self.text_anchor = self.text_end = nearest
         self.selecting_text = True
         self.copy_text_button.state(['!disabled'])
+        self.fit_navigation()
         self.draw_text_selection()
 
     def word_at(self, event):
@@ -844,11 +1058,11 @@ class App:
             self.clear_text_selection()
         if words:
             self.ocr_pages[number] = words
-            self.status.config(text=f'OCR pronto na página {number + 1} do PDF. '
+            self.tell(f'OCR pronto na página {number + 1} do PDF. '
                                     'Desative a Mão e selecione o texto.')
         else:
             self.ocr_pages.pop(number, None)
-            self.status.config(text=f'O OCR não encontrou texto na página {number + 1} do PDF.')
+            self.tell(f'O OCR não encontrou texto na página {number + 1} do PDF.')
         self.update_ocr_button()
 
     def update_ocr_button(self):
@@ -860,6 +1074,8 @@ class App:
             self.ocr_button.configure(text=label, state='normal')
         else:
             self.ocr_button.configure(text='OCR da página', state='disabled')
+        self.tools_menu.entryconfigure(self.ocr_menu_index, label=self.ocr_button.cget('text'),
+                                       state=self.ocr_button.cget('state'))
 
     def toggle_auto_scroll(self, event):
         if self.auto_anchor is not None:
@@ -929,13 +1145,29 @@ class App:
         self.canvas.yview_scroll(pixels, 'units')
         return 'break'
 
+    def horizontal_scroll(self, scrollbar, first, last):
+        scrollbar.set(first, last)
+        if float(first) <= 0 and float(last) >= 1:
+            scrollbar.pack_forget()
+        elif not scrollbar.winfo_manager():
+            scrollbar.pack(side='bottom', fill='x', before=self.canvas)
+
     def on_scroll(self, scrollbar, first, last):
         scrollbar.set(first, last)
         self.schedule_refresh()
 
-    def resize(self, _):
+    def resize(self, event):
+        if self.auto_fit and self.g and event.width > 1:
+            if self.fit_job is not None:
+                self.r.after_cancel(self.fit_job)
+            self.fit_job = self.r.after(85, self.fit_after_resize)
         self.set_scroll_region()
         self.schedule_refresh()
+
+    def fit_after_resize(self):
+        self.fit_job = None
+        if self.auto_fit and self.g and self.reader.winfo_ismapped():
+            self.fit_width()
 
     def set_scroll_region(self):
         self.canvas.configure(scrollregion=(
@@ -981,7 +1213,7 @@ class App:
             self.update_document_status()
             self.show_reader()
             return
-        if not self.confirm_discard_divisions():
+        if not self.confirm_discard_divisions() or not self.confirm_notes():
             self.finish_loading()
             return
         self.set_loading('Indexando PDF…')
@@ -1002,6 +1234,12 @@ class App:
             self.doc.close()
         self.doc = doc
         self.library_key = entry.key
+        self.process_title = entry.case_number or entry.title
+        self.fit_case_title()
+        self.auto_fit = True
+        self.notes_panel.attach(None)
+        self.notes_unavailable = False
+        self.status.pack_forget()
         self.page_records = None
         self.ocr_pages.clear()
         if self.content_search:
@@ -1014,12 +1252,16 @@ class App:
         self.show_reader()
         self.show_pdf_page(resume)
 
-    def update_document_status(self):
+    def document_status(self):
         status = (f'{len(self.doc)} páginas • {len(self.groups)} blocos • '
                   f'{self.index_alerts} alertas na leitura automática')
         if self.division_history:
             status += f' • {len(self.division_history)} correções nesta sessão'
-        self.status.config(text=status)
+        return status
+
+    def update_document_status(self):
+        if self.index_alerts or self.division_history:
+            self.tell(self.document_status())
 
     def show_content_search(self, _=None):
         if self.doc is not None and self.reader.winfo_ismapped():
@@ -1050,14 +1292,38 @@ class App:
             self.page_records = PageRecords(data / 'anotacoes.sqlite3', self.library_key)
         return self.page_records
 
+    def confirm_notes(self):
+        return self.notes_panel.confirm()
+
+    def save_current_note(self, _=None):
+        if self.reader.winfo_ismapped() and self.notes_panel.winfo_ismapped() and self.g:
+            return self.notes_panel.save()
+
+    def load_page_note(self):
+        if not self.notes_panel.winfo_manager() or self.notes_unavailable:
+            return
+        try:
+            if self.notes_panel.store is None:
+                self.notes_panel.attach(self.get_page_records())
+            self.notes_panel.load(self.g['pages'][self.pos])
+        except (OSError, sqlite3.Error) as error:
+            self.notes_unavailable = True
+            self.notes_panel.grid_remove()
+            self.update_rail()
+            messagebox.showerror('Erro ao abrir anotações', str(error), parent=self.r)
+
     def show_notes(self):
         if not self.g:
             return
         self.stop_auto_scroll()
-        try:
-            NotesDialog(self, self.get_page_records(), self.g['pages'][self.pos])
-        except (OSError, sqlite3.Error) as error:
-            messagebox.showerror('Erro ao abrir anotações', str(error), parent=self.r)
+        if self.reader.winfo_width() < 1350:
+            self.pieces.grid_remove()
+        self.notes_panel.grid(row=1, column=3, sticky='nsew', padx=(1, 0))
+        self.notes_unavailable = False
+        self.load_page_note()
+        self.update_rail()
+        if self.notes_panel.winfo_manager():
+            self.notes_panel.editor.focus_set()
 
     def show_favorites(self):
         if not self.g:
@@ -1076,7 +1342,7 @@ class App:
         )
 
     def close(self):
-        if self.confirm_discard_divisions():
+        if self.confirm_discard_divisions() and self.confirm_notes():
             self.save_reading_position()
             if self.doc is not None:
                 self.doc.close()
@@ -1177,6 +1443,11 @@ class App:
         self.build_layout(position)
         self.update_document_status()
 
+    def size_columns(self, _=None):
+        for column, width in [('date', 83), ('n', 42), ('id', self.id_width)]:
+            self.tree.column(column, width=width)
+        self.tree.column('#0', width=107)
+
     def populate(self):
         self.tree.delete(*self.tree.get_children())
         grouped = self.group_by_date.get()
@@ -1184,7 +1455,7 @@ class App:
                             displaycolumns=('n', 'id', 'document') if grouped else '#all')
         query = self.q.get().casefold()
         title_width = 265
-        id_width = 115
+        id_width = 88
         for i, group in ordered_groups(self.groups, self.order.get()):
             searchable = ' '.join((group['id'], group['name'], group['date']))
             if query in searchable.casefold():
@@ -1201,7 +1472,8 @@ class App:
                 if group is self.g:
                     self.tree.selection_set(str(i))
                     self.tree.see(str(i))
-        self.tree.column('id', width=id_width)
+        self.id_width = id_width
+        self.size_columns()
         self.tree.column('document', width=title_width)
 
     def select(self, *_):
@@ -1217,6 +1489,10 @@ class App:
         self.clear_text_selection()
         self.update_cursor()
         self.tiles.clear()
+        if self.auto_fit and self.canvas.winfo_width() > 1:
+            natural_width = self.doc[self.g['pages'][position]].rect.width
+            self.zoom = max(.3, min(3, self.canvas.winfo_width() * .834 / natural_width))
+        self.percent.set(f'{self.zoom:.0%}')
         self.tops = []
         self.sizes = []
         top = 12
@@ -1233,7 +1509,11 @@ class App:
         self.set_scroll_region()
         self.canvas.xview_moveto(0)
         group = self.g
-        self.title.config(text=f"{group['name']} | ID {group['id']} | {group['date']}")
+        self.piece_id.config(text=f"ID {group['id']}" if group['id'] != 'Índice' else '')
+        self.fit_navigation()
+        self.local_input.configure(to=len(self.tops))
+        self.global_input.configure(to=len(self.doc))
+        self.pdf_count.config(text=f'de {len(self.doc):,}'.replace(',', '.'))
         self.go_to(position)
 
     def go_to(self, position):
@@ -1254,7 +1534,9 @@ class App:
         self.update_ocr_button()
         self.pageno.set(str(position + 1))
         pdf_page = self.g['pages'][position] + 1
-        self.count.config(text=f"/ {len(self.tops)} • PDF {pdf_page}/{len(self.doc)}")
+        self.count.config(text=f'de {len(self.tops)}')
+        self.pdf_number.set(str(pdf_page))
+        self.load_page_note()
 
     def schedule_refresh(self):
         if self.g and self.refresh_job is None:
@@ -1317,11 +1599,7 @@ class App:
                 self.pageno.set(str(self.pos + 1))
 
     def scale(self, factor):
-        zoom = max(.3, min(3, self.zoom * factor))
-        if zoom != self.zoom:
-            self.zoom = zoom
-            if self.g:
-                self.build_layout(self.pos)
+        self.set_zoom(self.zoom * factor)
 
     def copy(self):
         if self.g:self.r.clipboard_clear();self.r.clipboard_append(f"ID {self.g['id']}, pág. {self.g['numbers'][self.pos] or self.pos+1}")
