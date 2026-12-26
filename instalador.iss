@@ -1,5 +1,5 @@
 ﻿; Compilado por empacotar.ps1.
-#define Versao "0.4.1"
+#define Versao "0.4.2"
 
 [Setup]
 ; O AppId identifica o aplicativo nas atualizações e deve permanecer o mesmo.
@@ -33,6 +33,21 @@ Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "dist\PJe Offline\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; A AGPL exige oferecer o código-fonte a quem recebe o programa.
+Source: "LICENSE"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: ".gitignore"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "Iniciar.bat"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "LEIA-ME.txt"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "README.md"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "app.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "empacotar.ps1"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "icone.ico"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "instalador.iss"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "library.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "ocr_windows.ps1"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "reader_ui.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "updates.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\PJe Offline"; Filename: "{app}\PJe Offline.exe"

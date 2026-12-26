@@ -1,4 +1,4 @@
-AUTOS | PJe Offline — versão 0.4.1
+AUTOS | PJe Offline — versão 0.4.2
 
 No Windows, execute o PJe-Offline-Setup e abra o PJe Offline pelo menu
 Iniciar. Para atualizar, feche o leitor e execute o instalador novo.
@@ -123,7 +123,19 @@ As correções valem para a leitura e a exportação durante a sessão.
 Ao fechar o leitor ou abrir outro PDF, as correções são descartadas
 mediante confirmação.
 
+Licença
+
+Copyright (C) 2026 KZA86. Software livre, distribuído sob a GNU Affero
+General Public License, versão 3, sem nenhuma garantia. O texto completo
+está no arquivo LICENSE. O instalador inclui o código-fonte na subpasta
+codigo-fonte da instalação.
+O programa usa o PyMuPDF, da Artifex Software, também sob a AGPL 3:
+https://github.com/pymupdf/PyMuPDF
+
 Histórico de versões
+
+0.4.2
+- Adoção da licença AGPL 3, com o código-fonte incluído na instalação.
 
 0.4.1
 - Instalador para Windows, com atalho no menu Iniciar e desinstalação.

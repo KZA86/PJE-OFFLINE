@@ -2,7 +2,7 @@
 
 Leitor de autos para Windows. Abra o PDF integral exportado do PJe, localize uma peça pelo ID e copie a referência da página que está lendo. A leitura e o OCR funcionam no próprio computador.
 
-**Versão 0.4.1** · [Manual e histórico de versões](LEIA-ME.txt)
+**Versão 0.4.2** · [Manual e histórico de versões](LEIA-ME.txt)
 
 ## Como começar
 
@@ -58,6 +58,12 @@ O arquivo sai na pasta `dist`. O número da versão fica no início de `instalad
 ## Histórico
 
 As versões disponíveis no Git foram recuperadas de cópias do projeto e organizadas em ordem de evolução. As datas dos commits registram a importação desse histórico. As versões intermediárias estão descritas no [histórico de alterações](LEIA-ME.txt).
+
+## Licença
+
+Copyright (C) 2026 KZA86. O PJe Offline é software livre, distribuído sob a [GNU Affero General Public License, versão 3](LICENSE), sem nenhuma garantia. Você pode usar, modificar e repassar o programa. Ao repassá-lo, mantenha esta licença e ofereça o código-fonte. O instalador inclui o código na subpasta `codigo-fonte` da instalação.
+
+O programa usa o [PyMuPDF](https://github.com/pymupdf/PyMuPDF), da Artifex Software, também sob a AGPL 3.
 
 ## Privacidade ao colaborar
 

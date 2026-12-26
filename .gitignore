@@ -3,6 +3,7 @@
 !/.gitignore
 !/Iniciar.bat
 !/LEIA-ME.txt
+!/LICENSE
 !/README.md
 !/app.py
 !/empacotar.ps1
