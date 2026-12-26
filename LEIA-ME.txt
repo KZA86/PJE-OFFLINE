@@ -1,0 +1,14 @@
+AUTOS | PJe Offline — versão 0.1
+
+Windows: instale Python 3 (python.org), incluindo o launcher py.
+Extraia todos os arquivos e execute Iniciar.bat. Na primeira execução,
+se necessário, será instalada a dependência PyMuPDF pela internet.
+Depois disso o leitor funciona localmente, sem conexão ou envio de PDFs.
+Clique em Abrir PDF e selecione o processo original.
+Selecione uma peça na lista; a paginação reinicia em 1.
+Digite a página e pressione Enter. Use + e - para zoom.
+A busca filtra ID, nome e data. Exportar peça cria uma cópia separada.
+O arquivo original não é modificado. A cópia não é uma nova certificação digital.
+
+Interface gráfica ainda não testada no Windows. Outros formatos PJe
+podem exigir ajustes. Não inclui OCR, correção manual ou busca textual integral.

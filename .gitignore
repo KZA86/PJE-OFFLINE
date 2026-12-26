@@ -1,0 +1,10 @@
+# Somente arquivos distribuídos pelo leitor entram no controle de versão.
+/*
+!/.gitignore
+!/Iniciar.bat
+!/LEIA-ME.txt
+!/README.md
+!/app.py
+!/library.py
+!/ocr_windows.ps1
+!/reader_ui.py
