@@ -19,7 +19,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-%PYTHON% -c "import fitz" >nul 2>&1
+%PYTHON% -c "import pymupdf" >nul 2>&1
 if errorlevel 1 (
   %PYTHON% -m pip install PyMuPDF
   if errorlevel 1 (

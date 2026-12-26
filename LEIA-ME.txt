@@ -1,4 +1,4 @@
-AUTOS | PJe Offline — versão 0.2
+AUTOS | PJe Offline — versão 0.2.11
 
 No Windows, extraia o ZIP e execute Iniciar.bat. É necessário ter
 Python 3 com Tkinter. Na primeira execução, se necessário, o iniciador
@@ -9,10 +9,104 @@ Se o PDF vier com os documentos mais recentes primeiro, selecione
 Inverter ordem do PDF. Capa e índice continuam no topo em qualquer ordem.
 As opções por data usam as datas reconhecidas no índice. Peças sem
 data ficam ao final nessas opções, na ordem original do arquivo.
+Marque Agrupar por data para reunir as peças do mesmo dia. Use a seta
+ao lado de uma data para recolher ou expandir a seção. Peças sem data
+aparecem em uma seção própria e capa e índice continuam no topo.
 
 Selecione uma peça e role verticalmente para ler as páginas em sequência.
 O contador acompanha a rolagem e volta a 1 ao abrir outra peça.
 Digite o número local e pressione Enter para ir diretamente à página.
 Use + e − para zoom. A busca filtra por ID, nome e data.
+Pressione H ou clique em Mão (H), segure o botão esquerdo e arraste.
+Com a Mão desativada, arraste sobre o texto de uma página para
+selecionar palavras. Use Copiar texto ou Ctrl+C. A seleção usa a camada
+de texto existente no PDF. Em algumas digitalizações, só o rodapé
+tem texto selecionável e o conteúdo da página é uma imagem.
+Nessas páginas, clique em OCR da página. Quando o reconhecimento
+terminar, desative a Mão e selecione e copie o texto normalmente.
+Use Refazer OCR para executar novamente o reconhecimento da página
+e substituir o resultado anterior.
+O OCR usa o recurso de reconhecimento de texto em Português do Windows
+e funciona localmente. O resultado vale para a página atual durante
+a sessão e o PDF original permanece intacto.
+Use Buscar no PDF ou Ctrl+F para pesquisar o conteúdo de todas as
+peças. A lista mostra um trecho por página encontrada. Dê duplo clique
+ou pressione Enter em um resultado para abrir a página correspondente.
+A busca inclui o texto reconhecido por OCR nesta sessão. Páginas
+digitalizadas sem texto precisam passar pelo OCR antes da busca.
+
+Clique em Favoritos e depois em Favoritar pág. para marcar a página
+atual. Use duplo clique ou Ir à página para voltar a um favorito.
+Os favoritos ficam salvos localmente para o mesmo PDF, sem depender
+do OCR. Uma nova exportação tem seus próprios marcadores.
+
+Clique em Anotações para escrever uma nota na página atual. Use
+Salvar anotação ou Ctrl+S. A lista mostra as notas do PDF e permite
+reabri-las com duplo clique. Use Ir à página para voltar ao ponto anotado.
+Há uma nota por página. As notas ficam no perfil do Windows e são
+recuperadas ao reabrir o mesmo arquivo, mesmo que ele seja renomeado.
+Uma nova exportação com conteúdo diferente tem seu próprio conjunto
+de notas. O PDF original não é alterado.
+Clique na rodinha sobre o PDF ou a lista de IDs para ativar a rolagem
+automática. Mova o mouse na vertical, horizontal ou diagonal.
+Afaste o mouse do ponto de início para aumentar a velocidade.
+Clique novamente ou pressione Esc para parar.
 Copiar ID/pág. usa a referência da página atual. Exportar peça gera
 um PDF separado. O arquivo original permanece intacto.
+
+Para corrigir uma divisão, selecione uma peça e abra Corrigir divisões.
+Em Dividir na página atual, a página exibida passa a ser a primeira
+página da nova peça. Também é possível unir peças vizinhas na ordem
+original do PDF, trocar o ID ou desfazer a última correção.
+As correções valem para a leitura e a exportação durante a sessão.
+Ao fechar o leitor ou abrir outro PDF, as correções são descartadas
+mediante confirmação.
+
+Histórico de versões
+
+0.2.11
+- Favoritos locais por página, com salto direto e remoção de marcadores.
+
+0.2.10
+- Anotações locais por página, com edição, exclusão e salto à página anotada.
+
+0.2.9
+- Busca no conteúdo do PDF com trechos, página, ID e salto direto.
+- Inclusão do texto já reconhecido por OCR nos resultados da busca.
+
+0.2.8
+- Botão Refazer OCR para reprocessar a página sob demanda.
+
+0.2.7
+- Atualização para o import pymupdf, que elimina o aviso de depreciação na inicialização.
+
+0.2.6
+- OCR local em português sob demanda, com seleção e cópia do texto reconhecido.
+
+0.2.5
+- Seleção de texto diretamente na página do PDF e botão Copiar texto.
+
+0.2.4
+- Agrupamento opcional por data na lista de IDs, com seções recolhíveis.
+
+0.2.3
+- Correção manual de divisões por ID, com divisão, união, alteração de ID
+  e opção de desfazer durante a sessão.
+
+0.2.2
+- Data, número de páginas e ID aparecem em colunas antes do nome da peça.
+- Atalho H para a ferramenta Mão e rolagem livre nos dois eixos,
+  tanto no PDF quanto na lista de IDs.
+
+0.2.1
+- Leitura de nomes e datas do índice em colunas e tratamento de rodapés
+  duplicados em peças que contêm páginas de outros documentos.
+- Ferramenta Mão e primeira implementação de rolagem livre no PDF.
+
+0.2
+- Ordenação por data e inversão da ordem do PDF com capa e índice no topo.
+- Rolagem contínua por ID, renderização sob demanda e contador local.
+
+0.1
+- Importação e divisão do PDF por ID, busca, zoom, salto por página,
+  cópia da referência e exportação de peças.
