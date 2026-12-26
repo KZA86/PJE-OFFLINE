@@ -1,4 +1,4 @@
-AUTOS | PJe Offline — versão 0.3.1
+AUTOS | PJe Offline — versão 0.4.0
 
 No Windows, extraia o ZIP e execute Iniciar.bat. É necessário ter
 Python 3 com Tkinter. Na primeira execução, se necessário, o iniciador
@@ -15,6 +15,36 @@ consta no nome do PDF, total de páginas e a última página lida.
 Clique na miniatura para retomar a leitura. No leitor, use Biblioteca
 para voltar à tela inicial. As anotações e os favoritos do mesmo PDF
 ficam disponíveis também na cópia importada.
+
+Atualização dos autos
+
+Na ficha do processo, selecione Atualizar autos e escolha a nova
+exportação integral. Você também pode usar o menu de três pontos no
+leitor. Ao usar Importar PDF, o programa procura o número do processo
+na capa ou no nome do arquivo para sugerir a atualização. Para arquivos
+antigos com nomes genéricos, use Atualizar autos na ficha desejada.
+
+Antes de confirmar, confira a comparação com a última versão importada.
+A lista mostra os IDs novos, com nome, data e página de início quando
+disponíveis. Se houver IDs ausentes, verifique se a exportação é
+integral e mais recente. A ordem das versões segue a ordem de importação.
+Você pode cancelar ou usar Importar separado para criar outra ficha.
+
+Ao confirmar, o leitor preserva a cópia anterior e copia as anotações,
+as datas de edição, os favoritos e o ponto de leitura para as páginas
+identificadas com segurança. A comparação considera o ID da peça,
+a numeração interna e o conteúdo, mesmo que mude a página global.
+Quando faltam os números locais, o conteúdo precisa ser único na peça.
+A capa, IDs repetidos e páginas sem correspondência segura exigem
+conferência na versão anterior. A prévia indica as páginas pendentes.
+Se a posição não puder ser localizada, a leitura começa na primeira página.
+
+Use F4 e marque Somente peças novas para filtrar os IDs acrescentados
+em relação à versão imediatamente anterior. Em Versões, na biblioteca,
+selecione a exportação desejada para consultar a posição, as pendências
+e abrir o PDF correspondente. Cada versão conserva suas próprias notas
+e favoritos após a atualização. Importar novamente o mesmo PDF em bytes
+abre a cópia já existente.
 
 Use a barra lateral para abrir Peças do processo (F4), Buscar no PDF,
 Favoritos, Mão (H) e Anotações (F6). Para ampliar o PDF, recolha os
@@ -60,7 +90,7 @@ digitalizadas sem texto precisam passar pelo OCR antes da busca.
 Clique em Favoritos e depois em Favoritar pág. para marcar a página
 atual. Use duplo clique ou Ir à página para voltar a um favorito.
 Os favoritos ficam salvos localmente para o mesmo PDF, sem depender
-do OCR. Uma nova exportação tem seus próprios marcadores.
+do OCR. Use Atualizar autos para levar os favoritos à nova exportação.
 
 O painel Anotações acompanha a página visível. Clique em Salvar anotação
 ou use Ctrl+S para gravar a nota da página atual. Ao mudar de página,
@@ -71,8 +101,8 @@ você quer salvá-los. As datas exibidas indicam a última gravação da nota.
 As notas antigas recebem uma data quando você as salvar novamente.
 Há uma nota por página. As notas ficam no perfil do Windows e são
 recuperadas ao reabrir o mesmo arquivo, mesmo que ele seja renomeado.
-Uma nova exportação com conteúdo diferente tem seu próprio conjunto
-de notas. O PDF original não é alterado.
+A opção Importar separado cria uma ficha independente, com suas próprias
+anotações. O PDF original permanece intacto.
 Clique na rodinha sobre o PDF ou a lista de IDs para ativar a rolagem
 automática. Mova o mouse na vertical, horizontal ou diagonal.
 Afaste o mouse do ponto de início para aumentar a velocidade.
@@ -89,6 +119,11 @@ Ao fechar o leitor ou abrir outro PDF, as correções são descartadas
 mediante confirmação.
 
 Histórico de versões
+
+0.4.0
+- Atualização dos autos com confirmação, histórico de PDFs e filtro de IDs novos.
+- Cópia local de notas, favoritos e posição de leitura para páginas correspondentes.
+- Indicação das marcações que exigem revisão na versão anterior.
 
 0.3.1
 - Leitor com barra lateral, painel de anotações e lista de peças recolhível.

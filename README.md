@@ -2,7 +2,7 @@
 
 Leitor de autos para Windows. Abra o PDF integral exportado do PJe, localize uma peça pelo ID e copie a referência da página que está lendo. A leitura e o OCR funcionam no próprio computador.
 
-**Versão 0.3.1** · [Manual e histórico de versões](LEIA-ME.txt)
+**Versão 0.4.0** · [Manual e histórico de versões](LEIA-ME.txt)
 
 ## Como começar
 
@@ -10,6 +10,16 @@ Leitor de autos para Windows. Abra o PDF integral exportado do PJe, localize uma
 2. No GitHub, clique em **Code → Download ZIP** e extraia a pasta inteira.
 3. Execute **Iniciar.bat**. Na primeira abertura, o iniciador usa a internet para instalar o PyMuPDF se essa dependência estiver ausente.
 4. Na **Biblioteca**, clique em **Importar PDF** e selecione a exportação do PJe. Para continuar a leitura em outra sessão, abra a miniatura do processo.
+
+## Atualizar os autos de um processo
+
+Na biblioteca, clique em **Atualizar autos** na ficha do processo e selecione a nova exportação integral. Se você usar **Importar PDF**, o leitor também pode sugerir uma atualização ao reconhecer o número do processo na capa ou no nome do arquivo.
+
+1. Confira os IDs novos, os que estão em comum e os que ficaram de fora. IDs ausentes podem indicar uma exportação parcial ou mais antiga.
+2. Confirme em **Atualizar autos** para guardar a nova versão e copiar anotações, favoritos e a posição de leitura para as páginas correspondentes. A opção **Importar separado** cria outra ficha.
+3. Pressione **F4** e marque **Somente peças novas** para ver as peças acrescentadas desde a última versão importada.
+
+O leitor compara o ID da peça, a paginação interna e o conteúdo. Quando a correspondência é incerta, a prévia indica as páginas que precisam de conferência. Abra **Versões** na biblioteca para consultar as marcações no PDF anterior. As edições posteriores das notas ficam vinculadas à versão em que foram feitas.
 
 ## Leitura dos autos
 
@@ -27,7 +37,7 @@ Cada peça tem paginação própria. Use o campo **Peça** para navegar dentro d
 
 ## Onde ficam os dados
 
-A biblioteca guarda uma cópia do PDF e sua miniatura em `%LOCALAPPDATA%\PJe Offline\Biblioteca`. As anotações e os favoritos ficam no perfil local do Windows e são vinculados ao conteúdo do PDF. Importar uma cópia idêntica recupera esses registros. Uma nova exportação com conteúdo diferente recebe registros próprios.
+A biblioteca guarda uma cópia do PDF e sua miniatura em `%LOCALAPPDATA%\PJe Offline\Biblioteca`. As anotações e os favoritos ficam no perfil local do Windows e são vinculados ao conteúdo do PDF. Importar uma cópia idêntica recupera esses registros. Ao atualizar os autos, cada versão guarda seu próprio conjunto de marcações.
 
 O reconhecimento de texto por OCR vale durante a sessão. A busca considera a camada de texto do arquivo e as páginas que você já processou por OCR. A qualidade da digitalização e o formato do índice e dos rodapés podem afetar os resultados. Confira o ID e a paginação antes de citar uma peça. As correções manuais de divisão valem durante a sessão.
 

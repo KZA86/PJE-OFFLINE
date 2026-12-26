@@ -15,6 +15,7 @@ from datetime import datetime
 from time import perf_counter
 
 from library import LibraryHome, LocalLibrary
+from updates import UpdateDialog, case_identity, compare_editions
 from reader_ui import (BOLD, BRICK, CANVAS, FONT, HEADING, HOVER, ICONS, INK, PAPER,
                        RULE, STRIP, NotesPanel, action, divider, icon, label)
 
@@ -276,6 +277,11 @@ class PageRecords:
                 'PRIMARY KEY (document, page))'
             )
 
+            database.execute(
+                'CREATE TABLE IF NOT EXISTS favorites ('
+                'document TEXT NOT NULL, page INTEGER NOT NULL, '
+                'PRIMARY KEY (document, page))'
+            )
             columns = {row[1] for row in database.execute('PRAGMA table_info(notes)')}
             if 'updated' not in columns:
                 database.execute('ALTER TABLE notes ADD COLUMN updated TEXT')
@@ -289,11 +295,6 @@ class PageRecords:
 
     def favorites(self):
         with closing(sqlite3.connect(self.path)) as database, database:
-            database.execute(
-                'CREATE TABLE IF NOT EXISTS favorites ('
-                'document TEXT NOT NULL, page INTEGER NOT NULL, '
-                'PRIMARY KEY (document, page))'
-            )
             return [page for (page,) in database.execute(
                 'SELECT page FROM favorites WHERE document = ? ORDER BY page',
                 (self.document_key,),
@@ -327,6 +328,23 @@ class PageRecords:
                 [(self.document_key, page, body, today) for page, body in changes.items()],
             )
         return today
+
+    def copy_pages(self, database, destination, mapping):
+        # The library transaction has attached the annotations database as records.
+        database.execute('CREATE TEMP TABLE page_map (source INTEGER PRIMARY KEY, target INTEGER UNIQUE)')
+        database.executemany('INSERT INTO page_map VALUES (?, ?)', mapping.items())
+        database.execute(
+            'INSERT INTO records.notes(document, page, body, updated) '
+            'SELECT ?, m.target, n.body, n.updated FROM records.notes n '
+            'JOIN page_map m ON m.source = n.page WHERE n.document = ?',
+            (destination, self.document_key),
+        )
+        database.execute(
+            'INSERT INTO records.favorites(document, page) '
+            'SELECT ?, m.target FROM records.favorites f '
+            'JOIN page_map m ON m.source = f.page WHERE f.document = ?',
+            (destination, self.document_key),
+        )
 
     def delete(self, page):
         with closing(sqlite3.connect(self.path)) as database, database:
@@ -443,6 +461,9 @@ class App:
         self.page_records = None
         self.library = None
         self.library_key = None
+        self.current_entry = None
+        self.new_ids = set()
+        self.only_new = tk.BooleanVar(value=False)
         self.position_job = None
         self.pending_position = None
         self.reader = tk.Frame(root, bg=RULE)
@@ -470,7 +491,9 @@ class App:
         self.group_by_date = tk.BooleanVar(value=False)
         ttk.Checkbutton(left, text='Agrupar por data', variable=self.group_by_date,
                         command=self.populate).pack(anchor='w', pady=(0, 5))
-        listing = ttk.Frame(left, width=425, height=300)
+        self.new_filter = ttk.Checkbutton(left, text='Somente peças novas', variable=self.only_new,
+                                         command=self.populate)
+        listing = self.piece_listing = ttk.Frame(left, width=425, height=300)
         listing.pack(fill='both', expand=True)
         listing.grid_propagate(False)
         listing.columnconfigure(0, weight=1)
@@ -487,6 +510,7 @@ class App:
                                      ('id', 'ID', 115), ('document', 'Documento', 265)]:
             self.tree.heading(column, text=label)
             self.tree.column(column, width=width, stretch=False)
+        self.tree.tag_configure('new', foreground=BRICK, background='#fae9e2')
         self.tree.grid(row=0, column=0, sticky='nsew')
         list_y = ttk.Scrollbar(listing, orient='vertical', command=self.tree.yview)
         list_x = ttk.Scrollbar(listing, orient='horizontal', command=self.tree.xview)
@@ -527,7 +551,7 @@ class App:
         self.r.bind('<F4>', self.toggle_piece_shortcut)
         self.r.bind('<F6>', self.toggle_note_shortcut)
         root.bind('<Control-s>', self.save_current_note)
-        self.library_home = LibraryHome(root, self.open_library_entry, self.open)
+        self.library_home = LibraryHome(root, self.open_library_entry, self.open, self.import_document)
         self.show_library()
 
     def build_reader(self):
@@ -559,6 +583,7 @@ class App:
         self.tools_button.pack(side='right')
         self.tools_menu = tk.Menu(self.tools_button, tearoff=False, font=FONT)
         self.tools_menu.add_command(label='Importar PDF…', command=self.open)
+        self.tools_menu.add_command(label='Atualizar autos…', command=lambda: self.import_document(self.current_entry))
         self.tools_menu.add_command(label='Exportar peça…', command=self.export)
         self.correction_menu = tk.Menu(self.tools_menu, tearoff=False,
                                        postcommand=self.update_correction_menu)
@@ -691,7 +716,7 @@ class App:
         if self.g:
             space = available - self.piece_id.winfo_reqwidth() - 83
             space -= sum(widget.winfo_reqwidth() + 6 for widget, on in actions if on)
-            name = self.g['name']
+            name = ('Nova • ' if self.g['id'] in self.new_ids else '') + self.g['name']
             if self.title_font.measure(name) > space:
                 length = min(len(name), max(1, space // 4))
                 while length > 1 and self.title_font.measure(name[:length] + '…') > space:
@@ -843,6 +868,8 @@ class App:
         self.message_job = self.r.after(5500, self.hide_message)
 
     def hide_message(self):
+        if self.message_job is not None:
+            self.r.after_cancel(self.message_job)
         self.message_job = None
         self.status.pack_forget()
 
@@ -1181,46 +1208,89 @@ class App:
         return max(self.layout_height, self.tops[-1] - 12 + self.canvas.winfo_height())
 
     def open(self):
-        path = filedialog.askopenfilename(filetypes=[('PDF', '*.pdf')], parent=self.r)
+        self.import_document()
+
+    def import_document(self, previous=None):
+        title = 'Selecione a nova exportação integral' if previous else 'Importar PDF'
+        path = filedialog.askopenfilename(title=title, filetypes=[('PDF', '*.pdf')], parent=self.r)
         if not path:
             return
         if self.library is None:
             self.show_library()
             if self.library is None:
                 return
-        self.set_loading('Salvando cópia na biblioteca…')
+        if not self.confirm_discard_divisions() or not self.confirm_notes():
+            return
+        self.stop_auto_scroll()
+        self.save_reading_position()
+        self.set_loading('Preparando a importação…')
+        prepared = None
+
+        def review(base, pdf):
+            nonlocal prepared
+            self.set_loading('Comparando peças e marcações…')
+            prepared = index(pdf)
+            groups, _ = prepared
+            with pymupdf.open(self.library.pdf(base.key)) as old:
+                old_number = case_identity(base.title, old)
+                number = case_identity(Path(path).stem, pdf)
+                if number and old_number and number != old_number:
+                    raise ValueError('Os números dos processos são diferentes. Confira a exportação.')
+                if self.library_key == base.key and not self.division_history:
+                    old_groups = self.groups
+                else:
+                    old_groups, _ = index(old)
+                store = self.records_for(base.key)
+                comparison = compare_editions(old, old_groups, pdf, groups, store,
+                                              self.library.position(base.key))
+            if not comparison.common and not (number and number == old_number):
+                raise ValueError('Não foi possível confirmar o processo por número ou por IDs comuns. '
+                                 'Use Importar PDF para guardar o arquivo separadamente.')
+            choice = UpdateDialog(self.r, base, Path(path).name, groups, comparison).result
+            return comparison if choice is True else choice
+
         try:
-            entry = self.library.import_pdf(path)
+            entry = self.library.import_pdf(path, previous=previous, review=review)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
             self.finish_loading()
             messagebox.showerror('Erro ao importar PDF', str(error), parent=self.r)
             return
-        self.open_library_entry(entry)
+        if entry is None:
+            self.finish_loading()
+            return
+        if previous and prepared is None:
+            messagebox.showinfo('Arquivo já importado',
+                                f'Este PDF já está na biblioteca. Abrindo a versão {entry.revision}.',
+                                parent=self.r)
+        self.open_library_entry(entry, prepared=prepared, confirmed=True)
 
     def set_loading(self, text):
         self.library_home.feedback.config(text=text)
-        self.status.config(text=text)
+        if self.reader.winfo_ismapped():
+            self.tell(text)
         self.r.update_idletasks()
 
     def finish_loading(self):
+        self.hide_message()
         if self.library and self.library_home.winfo_ismapped():
             self.library_home.refresh(self.library)
         if self.doc is not None:
             self.update_document_status()
 
-    def open_library_entry(self, entry):
+    def open_library_entry(self, entry, *, prepared=None, confirmed=False):
         if entry.key == self.library_key and self.doc is not None:
+            self.hide_message()
             self.update_document_status()
             self.show_reader()
             return
-        if not self.confirm_discard_divisions() or not self.confirm_notes():
+        if not confirmed and (not self.confirm_discard_divisions() or not self.confirm_notes()):
             self.finish_loading()
             return
-        self.set_loading('Indexando PDF…')
+        self.set_loading('Abrindo PDF…' if prepared else 'Indexando PDF…')
         doc = None
         try:
             doc = pymupdf.open(self.library.pdf(entry.key))
-            groups, issues = index(doc)
+            groups, issues = prepared if prepared is not None else index(doc)
             resume = max(0, min(self.library.position(entry.key), len(doc) - 1))
             self.library.mark_opened(entry.key)
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
@@ -1234,12 +1304,21 @@ class App:
             self.doc.close()
         self.doc = doc
         self.library_key = entry.key
+        self.current_entry = entry
+        self.new_ids = set(entry.new_ids)
+        self.only_new.set(False)
+        self.new_filter.pack_forget()
+        if self.new_ids:
+            self.new_filter.configure(text=f'Somente peças novas ({len(self.new_ids)})')
+            self.new_filter.pack(anchor='w', before=self.piece_listing, pady=(0, 5))
         self.process_title = entry.case_number or entry.title
+        if entry.revision > 1:
+            self.process_title += f'  •  v{entry.revision}'
         self.fit_case_title()
         self.auto_fit = True
         self.notes_panel.attach(None)
         self.notes_unavailable = False
-        self.status.pack_forget()
+        self.hide_message()
         self.page_records = None
         self.ocr_pages.clear()
         if self.content_search:
@@ -1251,17 +1330,31 @@ class App:
         self.update_document_status()
         self.show_reader()
         self.show_pdf_page(resume)
+        if prepared and self.new_ids:
+            if not self.pieces.winfo_manager():
+                self.toggle_pieces()
+            self.tell(f'Versão {entry.revision} • {entry.new_label}. '
+                      'Use Somente peças novas para conferir.')
 
     def document_status(self):
         status = (f'{len(self.doc)} páginas • {len(self.groups)} blocos • '
                   f'{self.index_alerts} alertas na leitura automática')
         if self.division_history:
             status += f' • {len(self.division_history)} correções nesta sessão'
+        if self.current_entry and self.current_entry.revision > 1:
+            entry = self.current_entry
+            status += (f'\nVersão {entry.revision} • {entry.new_label} • '
+                       f'{len(entry.missing)} IDs ausentes em relação à versão anterior')
+            if entry.pending:
+                pages = ', '.join(str(page + 1) for page in entry.pending[:30])
+                if len(entry.pending) > 30:
+                    pages += '…'
+                status += f'\nMarcações para conferir na versão {entry.revision - 1}, páginas {pages}.'
         return status
 
     def update_document_status(self):
         if self.index_alerts or self.division_history:
-            self.tell(self.document_status())
+            self.tell(self.document_status().splitlines()[0])
 
     def show_content_search(self, _=None):
         if self.doc is not None and self.reader.winfo_ismapped():
@@ -1273,6 +1366,8 @@ class App:
 
     def show_pdf_page(self, number):
         position, group = self.find_pdf_page(number)
+        if group['id'] not in self.new_ids:
+            self.only_new.set(False)
         self.g = group
         if self.q.get():
             self.q.set('')
@@ -1286,10 +1381,13 @@ class App:
             if number in group['pages']:
                 return group['pages'].index(number), group
 
+    def records_for(self, key):
+        data = Path(os.environ['LOCALAPPDATA']) / 'PJe Offline'
+        return PageRecords(data / 'anotacoes.sqlite3', key)
+
     def get_page_records(self):
         if self.page_records is None:
-            data = Path(os.environ['LOCALAPPDATA']) / 'PJe Offline'
-            self.page_records = PageRecords(data / 'anotacoes.sqlite3', self.library_key)
+            self.page_records = self.records_for(self.library_key)
         return self.page_records
 
     def confirm_notes(self):
@@ -1439,6 +1537,8 @@ class App:
         if self.content_search:
             self.content_search.reset()
         self.g = selected
+        if selected['id'] not in self.new_ids:
+            self.only_new.set(False)
         self.q.set('')
         self.build_layout(position)
         self.update_document_status()
@@ -1457,6 +1557,9 @@ class App:
         title_width = 265
         id_width = 88
         for i, group in ordered_groups(self.groups, self.order.get()):
+            is_new = group['id'] in self.new_ids
+            if self.only_new.get() and not is_new:
+                continue
             searchable = ' '.join((group['id'], group['name'], group['date']))
             if query in searchable.casefold():
                 date = group['date'][:10]
@@ -1465,10 +1568,12 @@ class App:
                     parent = f'date:{date}'
                     if not self.tree.exists(parent):
                         self.tree.insert('', 'end', iid=parent, text=date or 'Sem data', open=True)
-                title_width = max(title_width, self.tree_font.measure(group['name']) + 16)
+                display_name = ('Nova • ' if is_new else '') + group['name']
+                title_width = max(title_width, self.tree_font.measure(display_name) + 16)
                 id_width = max(id_width, self.tree_font.measure(group['id']) + 16)
                 self.tree.insert(parent, 'end', iid=str(i),
-                                 values=(date, len(group['pages']), group['id'], group['name']))
+                                 values=(date, len(group['pages']), group['id'], display_name),
+                                 tags=('new',) if is_new else ())
                 if group is self.g:
                     self.tree.selection_set(str(i))
                     self.tree.see(str(i))
