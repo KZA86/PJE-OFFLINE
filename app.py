@@ -1,6 +1,5 @@
 import pymupdf, re, tkinter as tk
 import base64
-import hashlib
 import json
 import os
 import sqlite3
@@ -14,6 +13,8 @@ from tkinter import font as tkfont
 from bisect import bisect_right
 from datetime import datetime
 from time import perf_counter
+
+from library import LibraryHome, LocalLibrary
 
 FOOTER = re.compile(r'Num\.\s*(\d+)\s*[-–]\s*P[aá]g\.\s*(\d+)', re.I)
 INDEX_DATE = re.compile(r'\d{2}/\d{2}/\d{4}')
@@ -539,6 +540,11 @@ class App:
         self.ocr_running = False
         self.content_search = None
         self.page_records = None
+        self.library = None
+        self.library_key = None
+        self.position_job = None
+        self.pending_position = None
+        self.reader = ttk.Frame(root)
         self.dragging = False
         self.auto_anchor = None
         self.auto_marker = None
@@ -547,7 +553,9 @@ class App:
         self.auto_row_offset = 0.0
         self.division_history = []
         self.index_alerts = 0
-        bar=ttk.Frame(root,padding=10);bar.pack(fill='x');ttk.Button(bar,text='Abrir PDF',command=self.open).pack(side='left')
+        bar=ttk.Frame(self.reader,padding=10);bar.pack(fill='x')
+        ttk.Button(bar, text='Biblioteca', command=self.show_library).pack(side='left')
+        ttk.Button(bar, text='Importar PDF', command=self.open).pack(side='left', padx=(8, 0))
         correction = ttk.Menubutton(bar, text='Corrigir divisões')
         correction_menu = tk.Menu(correction, tearoff=False, postcommand=self.update_correction_menu)
         correction_menu.add_command(label='Dividir na página atual…', command=self.split_group)
@@ -572,7 +580,7 @@ class App:
         ttk.Button(bar, text='Favoritos', command=self.show_favorites).pack(side='left', padx=(8, 0))
         self.status=ttk.Label(bar,text='Abra um PDF integral do PJe');self.status.pack(side='left',padx=15)
         root.protocol('WM_DELETE_WINDOW', self.close)
-        split=ttk.Panedwindow(root,orient='horizontal');split.pack(fill='both',expand=True);left=ttk.Frame(split,padding=8);right=ttk.Frame(split,padding=8);split.add(left,weight=1);split.add(right,weight=3)
+        split=ttk.Panedwindow(self.reader,orient='horizontal');split.pack(fill='both',expand=True);left=ttk.Frame(split,padding=8);right=ttk.Frame(split,padding=8);split.add(left,weight=1);split.add(right,weight=3)
         self.q=tk.StringVar();e=ttk.Entry(left,textvariable=self.q);e.pack(fill='x');self.q.trace_add('write',lambda *_:self.populate());self.order=tk.StringVar(value=ORIGINAL);c=ttk.Combobox(left,textvariable=self.order,values=[ORIGINAL,REVERSED,OLDEST,NEWEST],state='readonly');c.pack(fill='x',pady=5);c.bind('<<ComboboxSelected>>',lambda _:self.populate())
         self.group_by_date = tk.BooleanVar(value=False)
         ttk.Checkbutton(left, text='Agrupar por data', variable=self.group_by_date,
@@ -630,6 +638,41 @@ class App:
         root.bind('<KeyPress-H>', self.toggle_hand)
         root.bind('<Escape>', self.stop_auto_scroll)
         root.bind('<Control-f>', self.show_content_search)
+        self.library_home = LibraryHome(root, self.open_library_entry, self.open)
+        self.show_library()
+
+    def show_library(self):
+        self.stop_auto_scroll()
+        self.save_reading_position()
+        if self.content_search:
+            self.content_search.hide()
+        self.reader.pack_forget()
+        self.library_home.pack(fill='both', expand=True)
+        try:
+            if self.library is None:
+                data = Path(os.environ['LOCALAPPDATA']) / 'PJe Offline'
+                self.library = LocalLibrary(data / 'Biblioteca')
+            self.library_home.refresh(self.library)
+        except (OSError, sqlite3.Error) as error:
+            self.library_home.feedback.config(text=f'Não foi possível abrir a biblioteca. {error}')
+
+    def show_reader(self):
+        self.library_home.pack_forget()
+        self.reader.pack(fill='both', expand=True)
+        self.r.update_idletasks()
+
+    def save_reading_position(self):
+        if self.position_job is not None:
+            self.r.after_cancel(self.position_job)
+            self.position_job = None
+        if self.pending_position is not None:
+            key, page = self.pending_position
+            try:
+                self.library.save_position(key, page)
+            except sqlite3.Error:
+                self.status.config(text='Não foi possível salvar a posição de leitura.')
+            else:
+                self.pending_position = None
 
     def toggle_hand(self, event):
         if event.widget.winfo_class() not in ('TEntry', 'Entry', 'Text', 'TCombobox'):
@@ -906,27 +949,59 @@ class App:
         return max(self.layout_height, self.tops[-1] - 12 + self.canvas.winfo_height())
 
     def open(self):
-        path = filedialog.askopenfilename(filetypes=[('PDF', '*.pdf')])
-        if not path or not self.confirm_discard_divisions():
+        path = filedialog.askopenfilename(filetypes=[('PDF', '*.pdf')], parent=self.r)
+        if not path:
             return
-        previous_status = self.status.cget('text')
+        if self.library is None:
+            self.show_library()
+            if self.library is None:
+                return
+        self.set_loading('Salvando cópia na biblioteca…')
+        try:
+            entry = self.library.import_pdf(path)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
+            self.finish_loading()
+            messagebox.showerror('Erro ao importar PDF', str(error), parent=self.r)
+            return
+        self.open_library_entry(entry)
+
+    def set_loading(self, text):
+        self.library_home.feedback.config(text=text)
+        self.status.config(text=text)
+        self.r.update_idletasks()
+
+    def finish_loading(self):
+        if self.library and self.library_home.winfo_ismapped():
+            self.library_home.refresh(self.library)
+        if self.doc is not None:
+            self.update_document_status()
+
+    def open_library_entry(self, entry):
+        if entry.key == self.library_key and self.doc is not None:
+            self.update_document_status()
+            self.show_reader()
+            return
+        if not self.confirm_discard_divisions():
+            self.finish_loading()
+            return
+        self.set_loading('Indexando PDF…')
         doc = None
         try:
-            doc = pymupdf.open(path)
-            if not len(doc) or doc.needs_pass:
-                raise ValueError('Selecione um PDF com páginas e sem senha.')
-            self.status.config(text='Indexando…')
-            self.r.update_idletasks()
+            doc = pymupdf.open(self.library.pdf(entry.key))
             groups, issues = index(doc)
-        except Exception as error:
+            resume = max(0, min(self.library.position(entry.key), len(doc) - 1))
+            self.library.mark_opened(entry.key)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
             if doc is not None:
                 doc.close()
-            self.status.config(text=previous_status)
-            messagebox.showerror('Erro', str(error))
+            self.finish_loading()
+            messagebox.showerror('Erro ao abrir PDF', str(error), parent=self.r)
             return
+        self.save_reading_position()
         if self.doc is not None:
             self.doc.close()
         self.doc = doc
+        self.library_key = entry.key
         self.page_records = None
         self.ocr_pages.clear()
         if self.content_search:
@@ -936,14 +1011,8 @@ class App:
         self.index_alerts = len(issues)
         self.division_history.clear()
         self.update_document_status()
-        if self.q.get():
-            self.q.set('')
-        else:
-            self.populate()
-        first = str(ordered_groups(groups, self.order.get())[0][0])
-        self.tree.selection_set(first)
-        self.tree.see(first)
-        self.select()
+        self.show_reader()
+        self.show_pdf_page(resume)
 
     def update_document_status(self):
         status = (f'{len(self.doc)} páginas • {len(self.groups)} blocos • '
@@ -953,7 +1022,7 @@ class App:
         self.status.config(text=status)
 
     def show_content_search(self, _=None):
-        if self.doc is not None:
+        if self.doc is not None and self.reader.winfo_ismapped():
             self.stop_auto_scroll()
             if self.content_search is None:
                 self.content_search = ContentSearch(self)
@@ -977,12 +1046,8 @@ class App:
 
     def get_page_records(self):
         if self.page_records is None:
-            digest = hashlib.sha256()
-            with open(self.doc.name, 'rb') as source:
-                for chunk in iter(lambda: source.read(1024 * 1024), b''):
-                    digest.update(chunk)
             data = Path(os.environ['LOCALAPPDATA']) / 'PJe Offline'
-            self.page_records = PageRecords(data / 'anotacoes.sqlite3', digest.hexdigest())
+            self.page_records = PageRecords(data / 'anotacoes.sqlite3', self.library_key)
         return self.page_records
 
     def show_notes(self):
@@ -1012,6 +1077,9 @@ class App:
 
     def close(self):
         if self.confirm_discard_divisions():
+            self.save_reading_position()
+            if self.doc is not None:
+                self.doc.close()
             self.r.destroy()
 
     def editable_group_index(self):
@@ -1178,6 +1246,11 @@ class App:
 
     def set_position(self, position):
         self.pos = position
+        if self.library_key is not None:
+            self.pending_position = self.library_key, self.g['pages'][position]
+            if self.position_job is not None:
+                self.r.after_cancel(self.position_job)
+            self.position_job = self.r.after(450, self.save_reading_position)
         self.update_ocr_button()
         self.pageno.set(str(position + 1))
         pdf_page = self.g['pages'][position] + 1

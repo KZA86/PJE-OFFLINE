@@ -1,10 +1,20 @@
-AUTOS | PJe Offline — versão 0.2.11
+AUTOS | PJe Offline — versão 0.3.0
 
 No Windows, extraia o ZIP e execute Iniciar.bat. É necessário ter
 Python 3 com Tkinter. Na primeira execução, se necessário, o iniciador
 instala o PyMuPDF pela internet. A leitura dos PDFs é local e offline.
 
-Clique em Abrir PDF e selecione a exportação integral do PJe.
+O leitor abre na Biblioteca de processos. Clique em Importar PDF e
+selecione a exportação integral do PJe. O leitor guarda uma cópia
+local no perfil do Windows, em %LOCALAPPDATA%\PJe Offline\Biblioteca.
+O arquivo de origem permanece no lugar. Se importar os mesmos bytes
+novamente, o leitor reutiliza a cópia existente.
+
+A tela da biblioteca mostra miniaturas, número do processo quando
+consta no nome do PDF, total de páginas e a última página lida.
+Clique na miniatura para retomar a leitura. No leitor, use Biblioteca
+para voltar à tela inicial. As anotações e os favoritos do mesmo PDF
+ficam disponíveis também na cópia importada.
 Se o PDF vier com os documentos mais recentes primeiro, selecione
 Inverter ordem do PDF. Capa e índice continuam no topo em qualquer ordem.
 As opções por data usam as datas reconhecidas no índice. Peças sem
@@ -63,6 +73,10 @@ Ao fechar o leitor ou abrir outro PDF, as correções são descartadas
 mediante confirmação.
 
 Histórico de versões
+
+0.3.0
+- Biblioteca local com miniaturas, cópia do PDF e deduplicação.
+- Retomada automática no último ID e página lidos.
 
 0.2.11
 - Favoritos locais por página, com salto direto e remoção de marcadores.
