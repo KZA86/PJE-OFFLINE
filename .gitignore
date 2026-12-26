@@ -5,6 +5,9 @@
 !/LEIA-ME.txt
 !/README.md
 !/app.py
+!/empacotar.ps1
+!/icone.ico
+!/instalador.iss
 !/library.py
 !/ocr_windows.ps1
 !/reader_ui.py

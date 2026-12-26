@@ -2,14 +2,16 @@
 
 Leitor de autos para Windows. Abra o PDF integral exportado do PJe, localize uma peça pelo ID e copie a referência da página que está lendo. A leitura e o OCR funcionam no próprio computador.
 
-**Versão 0.4.0** · [Manual e histórico de versões](LEIA-ME.txt)
+**Versão 0.4.1** · [Manual e histórico de versões](LEIA-ME.txt)
 
 ## Como começar
 
-1. Instale o [Python para Windows](https://www.python.org/downloads/windows/) com Tkinter.
-2. No GitHub, clique em **Code → Download ZIP** e extraia a pasta inteira.
-3. Execute **Iniciar.bat**. Na primeira abertura, o iniciador usa a internet para instalar o PyMuPDF se essa dependência estiver ausente.
+1. Baixe o **PJe-Offline-Setup** da [versão mais recente](https://github.com/KZA86/PJE-OFFLINE/releases/latest). Requer Windows 10 ou 11 de 64 bits.
+2. Abra o arquivo e siga o assistente. A instalação dispensa Python, internet e senha de administrador. O instalador não tem assinatura digital, e o Windows pode exibir um aviso do SmartScreen.
+3. Abra **PJe Offline** pelo menu Iniciar.
 4. Na **Biblioteca**, clique em **Importar PDF** e selecione a exportação do PJe. Para continuar a leitura em outra sessão, abra a miniatura do processo.
+
+Para atualizar o programa, feche o leitor e execute o instalador novo. Para remover, use **Aplicativos instalados** no Windows. A biblioteca, as anotações e os favoritos são mantidos nos dois casos.
 
 ## Atualizar os autos de um processo
 
@@ -40,6 +42,18 @@ Cada peça tem paginação própria. Use o campo **Peça** para navegar dentro d
 A biblioteca guarda uma cópia do PDF e sua miniatura em `%LOCALAPPDATA%\PJe Offline\Biblioteca`. As anotações e os favoritos ficam no perfil local do Windows e são vinculados ao conteúdo do PDF. Importar uma cópia idêntica recupera esses registros. Ao atualizar os autos, cada versão guarda seu próprio conjunto de marcações.
 
 O reconhecimento de texto por OCR vale durante a sessão. A busca considera a camada de texto do arquivo e as páginas que você já processou por OCR. A qualidade da digitalização e o formato do índice e dos rodapés podem afetar os resultados. Confira o ID e a paginação antes de citar uma peça. As correções manuais de divisão valem durante a sessão.
+
+## Executar pelo código e gerar o instalador
+
+Com o [Python para Windows](https://www.python.org/downloads/windows/) instalado, **Iniciar.bat** abre o leitor direto do código-fonte.
+
+Para gerar o instalador, instale também o Inno Setup 6 (`winget install JRSoftware.InnoSetup`) e execute:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File empacotar.ps1
+```
+
+O arquivo sai na pasta `dist`. O número da versão fica no início de `instalador.iss`.
 
 ## Histórico
 

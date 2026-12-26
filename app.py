@@ -1,5 +1,6 @@
 import pymupdf, re, tkinter as tk
 import base64
+import ctypes
 import json
 import os
 import sqlite3
@@ -439,6 +440,7 @@ class App:
     def __init__(self,root):
         self.r = root
         root.title('Autos • PJe Offline')
+        root.iconbitmap(default=str(Path(__file__).with_name('icone.ico')))
         root.geometry('1250x800')
         root.configure(bg=STRIP)
         self.doc = self.g = None
@@ -1716,4 +1718,6 @@ class App:
                 out=pymupdf.open();out.insert_pdf(self.doc,from_page=self.g['pages'][0],to_page=self.g['pages'][-1]);out.save(path);out.close()
             except Exception as e:messagebox.showerror('Erro',str(e))
 if __name__=='__main__':
+    # O instalador usa este nome (AppMutex) para pedir que o leitor seja fechado antes de atualizar.
+    ctypes.windll.kernel32.CreateMutexW(None, False, 'PJeOffline')
     root=tk.Tk();App(root);root.mainloop()
