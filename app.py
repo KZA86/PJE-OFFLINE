@@ -5,7 +5,7 @@ import json
 import os
 import sqlite3
 import subprocess
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -266,6 +266,28 @@ class ContentSearch:
             return 'break'
 
 
+def corrected_groups(groups, pieces):
+    # None means that the saved pages no longer line up with the automatic division.
+    first, last = pieces[0]['pages'][0], pieces[-1]['pages'][-1]
+    start = next((i for i, group in enumerate(groups) if group['pages'][0] == first), None)
+    stop = next((i + 1 for i, group in enumerate(groups) if group['pages'][-1] == last), None)
+    if start is None or stop is None:
+        return None
+    return groups[:start] + pieces + groups[stop:]
+
+
+def dependent_corrections(saved, chosen):
+    # A later correction on the same pages was made on top of the removed one.
+    removed, ranges = set(), []
+    for ident, document, _, pieces, _ in saved:
+        first, last = pieces[0]['pages'][0], pieces[-1]['pages'][-1]
+        if ident in chosen or any(document == other and first <= end and start <= last
+                                  for other, start, end in ranges):
+            removed.add(ident)
+            ranges.append((document, first, last))
+    return removed
+
+
 class PageRecords:
     def __init__(self, path, document_key):
         self.path = path
@@ -286,6 +308,62 @@ class PageRecords:
             columns = {row[1] for row in database.execute('PRAGMA table_info(notes)')}
             if 'updated' not in columns:
                 database.execute('ALTER TABLE notes ADD COLUMN updated TEXT')
+            database.execute(
+                'CREATE TABLE IF NOT EXISTS ocr ('
+                'document TEXT NOT NULL, page INTEGER NOT NULL, words TEXT NOT NULL, '
+                'updated TEXT NOT NULL, PRIMARY KEY (document, page))'
+            )
+            database.execute(
+                'CREATE TABLE IF NOT EXISTS corrections ('
+                'id INTEGER PRIMARY KEY AUTOINCREMENT, document TEXT NOT NULL, kind TEXT NOT NULL, '
+                'pieces TEXT NOT NULL, updated TEXT NOT NULL)'
+            )
+
+    def ocr(self):
+        with closing(sqlite3.connect(self.path)) as database:
+            return {page: [(pymupdf.Rect(box), word, line) for box, word, line in json.loads(words)]
+                    for page, words in database.execute(
+                        'SELECT page, words FROM ocr WHERE document = ?', (self.document_key,))}
+
+    def save_ocr(self, page, words):
+        if not words:
+            self.forget([(self.document_key, page)], ())
+            return
+        content = json.dumps([(tuple(box), word, line) for box, word, line in words], ensure_ascii=False)
+        with closing(sqlite3.connect(self.path)) as database, database:
+            database.execute('INSERT OR REPLACE INTO ocr VALUES (?, ?, ?, ?)',
+                             (self.document_key, page, content, datetime.now().isoformat(' ', 'seconds')))
+
+    def ocr_list(self, document=None):
+        with closing(sqlite3.connect(self.path)) as database:
+            return database.execute(
+                'SELECT document, page, json_array_length(words), updated FROM ocr '
+                'WHERE ? IS NULL OR document = ?', (document, document)).fetchall()
+
+    def corrections(self, document=None):
+        with closing(sqlite3.connect(self.path)) as database:
+            return [(ident, key, kind, json.loads(pieces), updated)
+                    for ident, key, kind, pieces, updated in database.execute(
+                        'SELECT id, document, kind, pieces, updated FROM corrections '
+                        'WHERE ? IS NULL OR document = ? ORDER BY id', (document, document))]
+
+    def add_correction(self, kind, pieces):
+        with closing(sqlite3.connect(self.path)) as database, database:
+            database.execute(
+                'INSERT INTO corrections (document, kind, pieces, updated) VALUES (?, ?, ?, ?)',
+                (self.document_key, kind, json.dumps(pieces, ensure_ascii=False),
+                 datetime.now().isoformat(' ', 'seconds')))
+
+    def forget(self, ocr, corrections):
+        with closing(sqlite3.connect(self.path)) as database:
+            # Overwrite the text of the case files instead of only unlinking it.
+            database.execute('PRAGMA secure_delete = ON')
+            with database:
+                database.executemany('DELETE FROM ocr WHERE document = ? AND page = ?', ocr)
+                database.executemany('DELETE FROM corrections WHERE id = ?',
+                                     [(ident,) for ident in corrections])
+            with suppress(sqlite3.Error):
+                database.execute('VACUUM')
 
     def note_dates(self):
         with closing(sqlite3.connect(self.path)) as database:
@@ -344,6 +422,12 @@ class PageRecords:
             'INSERT INTO records.favorites(document, page) '
             'SELECT ?, m.target FROM records.favorites f '
             'JOIN page_map m ON m.source = f.page WHERE f.document = ?',
+            (destination, self.document_key),
+        )
+        database.execute(
+            'INSERT OR IGNORE INTO records.ocr(document, page, words, updated) '
+            'SELECT ?, m.target, o.words, o.updated FROM records.ocr o '
+            'JOIN page_map m ON m.source = o.page WHERE o.document = ?',
             (destination, self.document_key),
         )
 
@@ -436,6 +520,144 @@ class FavoritesDialog:
         return 'break'
 
 
+class HistoryDialog:
+    def __init__(self, app, store, document, titles):
+        self.app = app
+        self.store = store
+        self.document = document
+        self.titles = titles
+        self.rows = {}
+        self.window = tk.Toplevel(app.r)
+        self.window.title('Histórico de OCR e correções')
+        self.window.geometry('860x440')
+        self.window.minsize(700, 300)
+        self.window.transient(app.r)
+        self.window.bind('<Escape>', lambda _: self.window.destroy())
+        controls = ttk.Frame(self.window, padding=8)
+        controls.pack(fill='x')
+        self.remove_button = ttk.Button(controls, text='Excluir selecionados', command=self.remove)
+        self.remove_button.pack(side='left')
+        self.go_button = ttk.Button(controls, text='Ir à página', command=self.go)
+        self.go_button.pack(side='left', padx=6)
+        self.clear_button = ttk.Button(controls, text='Limpar tudo', command=self.clear)
+        self.clear_button.pack(side='right')
+        self.clear_ocr_button = ttk.Button(controls, text='Limpar cache de OCR',
+                                           command=lambda: self.clear('ocr'))
+        self.clear_ocr_button.pack(side='right', padx=6)
+        self.everything = tk.BooleanVar(value=document is None)
+        if document is not None:
+            ttk.Checkbutton(self.window, text='Mostrar todos os processos', variable=self.everything,
+                            command=self.refresh).pack(anchor='w', padx=8, pady=(0, 6))
+        self.summary = ttk.Label(self.window, padding=8)
+        self.summary.pack(side='bottom', fill='x')
+        panel = ttk.Frame(self.window, padding=(8, 0))
+        panel.pack(fill='both', expand=True)
+        self.listing = ttk.Treeview(panel, columns=('case', 'page', 'kind', 'detail', 'date'),
+                                    show='headings', selectmode='extended')
+        for column, title, width in [('case', 'Processo', 215), ('page', 'Pág. PDF', 75),
+                                     ('kind', 'Tipo', 110), ('detail', 'Detalhe', 250),
+                                     ('date', 'Data', 125)]:
+            self.listing.heading(column, text=title)
+            self.listing.column(column, width=width, stretch=column in ('case', 'detail'))
+        scrollbar = ttk.Scrollbar(panel, orient='vertical', command=self.listing.yview)
+        self.listing.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side='right', fill='y')
+        self.listing.pack(side='left', fill='both', expand=True)
+        self.listing.bind('<<TreeviewSelect>>', self.update_selection)
+        self.listing.bind('<Return>', self.go)
+        self.listing.bind('<Double-1>', self.go)
+        self.listing.bind('<Delete>', self.remove)
+        self.listing.bind('<Control-a>', self.select_all)
+        try:
+            self.refresh()
+        except sqlite3.Error:
+            self.window.destroy()
+            raise
+        self.window.grab_set()
+        self.listing.focus_set()
+
+    def refresh(self):
+        document = None if self.everything.get() else self.document
+        items = [(updated, 'ocr', key, page, None, 'OCR',
+                  '1 palavra' if count == 1 else f'{count} palavras')
+                 for key, page, count, updated in self.store.ocr_list(document)]
+        self.saved = self.store.corrections(document)
+        for ident, key, kind, pieces, updated in self.saved:
+            items.append((updated, 'correction', key, pieces[-1]['pages'][0], ident, kind,
+                          'ID ' + ' e '.join(piece['id'] for piece in pieces)))
+        self.rows.clear()
+        self.listing.delete(*self.listing.get_children())
+        self.listing.configure(displaycolumns='#all' if document is None else
+                               ('page', 'kind', 'detail', 'date'))
+        for updated, source, key, page, ident, kind, detail in sorted(
+                items, key=lambda item: item[0], reverse=True):
+            row = self.listing.insert('', 'end', values=(
+                self.titles.get(key, 'Fora da biblioteca'), page + 1, kind, detail,
+                datetime.fromisoformat(updated).strftime('%d/%m/%Y %H:%M')))
+            self.rows[row] = source, key, page, ident
+        self.update_selection()
+
+    def describe(self, rows):
+        pages = sum(self.rows[row][0] == 'ocr' for row in rows)
+        corrections = len(rows) - pages
+        return (('1 página com OCR' if pages == 1 else f'{pages} páginas com OCR') + ' e ' +
+                ('1 correção de divisão' if corrections == 1 else f'{corrections} correções de divisão'))
+
+    def update_selection(self, _=None):
+        selected = self.listing.selection()
+        self.remove_button.config(state='normal' if selected else 'disabled')
+        current = len(selected) == 1 and self.rows[selected[0]][1] == self.document
+        self.go_button.config(state='normal' if current else 'disabled')
+        self.clear_button.config(state='normal' if self.rows else 'disabled')
+        self.clear_ocr_button.config(state='normal' if any(
+            row[0] == 'ocr' for row in self.rows.values()) else 'disabled')
+        self.summary.config(text=self.describe(self.rows) if self.rows else
+                            'Nenhum OCR ou correção de divisão no histórico.')
+
+    def select_all(self, _):
+        self.listing.selection_set(self.listing.get_children())
+        return 'break'
+
+    def remove(self, _=None):
+        if self.listing.selection():
+            self.forget('Excluir do histórico', self.listing.selection())
+
+    def clear(self, source=None):
+        self.forget('Limpar histórico', [row for row, item in self.rows.items()
+                                         if source in (None, item[0])])
+
+    def forget(self, title, rows):
+        chosen = {self.rows[row][3] for row in rows if self.rows[row][0] == 'correction'}
+        removed = dependent_corrections(self.saved, chosen)
+        rows = set(rows) | {row for row, item in self.rows.items() if item[3] in removed}
+        scope = 'de todos os processos' if self.everything.get() else 'deste PDF'
+        question = f'Excluir {self.describe(rows)} {scope}?'
+        if len(removed) > len(chosen):
+            question += ('\n\nA lista inclui correções posteriores feitas nas mesmas páginas, '
+                         'porque dependem das selecionadas.')
+        question += ('\n\nAs anotações, os favoritos e os PDFs são mantidos. '
+                     'Esta ação não pode ser desfeita.')
+        if not messagebox.askyesno(title, question, icon='warning', default='no', parent=self.window):
+            return
+        try:
+            self.store.forget([self.rows[row][1:3] for row in rows if self.rows[row][0] == 'ocr'], removed)
+            self.refresh()
+        except sqlite3.Error as error:
+            messagebox.showerror('Erro ao excluir', str(error), parent=self.window)
+            return
+        self.app.reload_saved_work()
+
+    def go(self, event=None):
+        selection = self.listing.selection()
+        row = selection[0] if len(selection) == 1 else ''
+        if event is not None and event.type == tk.EventType.ButtonPress:
+            row = self.listing.identify_row(event.y)
+        if row and self.rows[row][1] == self.document:
+            self.window.destroy()
+            self.app.show_pdf_page(self.rows[row][2])
+        return 'break'
+
+
 class App:
     def __init__(self,root):
         self.r = root
@@ -444,7 +666,7 @@ class App:
         root.geometry('1250x800')
         root.configure(bg=STRIP)
         self.doc = self.g = None
-        self.groups = []
+        self.groups = self.base_groups = []
         self.pos = 0
         self.zoom = 1.
         self.tops = []
@@ -478,6 +700,7 @@ class App:
         self.auto_target = None
         self.auto_row_offset = 0.0
         self.division_history = []
+        self.skipped_corrections = 0
         self.index_alerts = 0
         root.protocol('WM_DELETE_WINDOW', self.close)
         left, right = self.build_reader()
@@ -553,7 +776,8 @@ class App:
         self.r.bind('<F4>', self.toggle_piece_shortcut)
         self.r.bind('<F6>', self.toggle_note_shortcut)
         root.bind('<Control-s>', self.save_current_note)
-        self.library_home = LibraryHome(root, self.open_library_entry, self.open, self.import_document)
+        self.library_home = LibraryHome(root, self.open_library_entry, self.open, self.import_document,
+                                        self.show_history)
         self.show_library()
 
     def build_reader(self):
@@ -597,6 +821,7 @@ class App:
         self.correction_menu.add_separator()
         self.correction_menu.add_command(label='Desfazer última correção', command=self.undo_division)
         self.tools_menu.add_cascade(label='Corrigir divisões', menu=self.correction_menu)
+        self.tools_menu.add_command(label='Histórico de OCR e correções…', command=self.show_history)
         self.tools_menu.add_command(label='Detalhes da leitura', command=lambda: messagebox.showinfo(
             'Leitura do PDF', self.document_status(), parent=self.r))
         self.tools_menu.add_checkbutton(label='Mão (H)', variable=self.hand_mode,
@@ -1085,10 +1310,15 @@ class App:
             return
         if self.text_page is not None and self.g['pages'][self.text_page] == number:
             self.clear_text_selection()
+        try:
+            self.get_page_records().save_ocr(number, words)
+            unsaved = ''
+        except (OSError, sqlite3.Error):
+            unsaved = ' Não foi possível salvar o resultado para a próxima sessão.'
         if words:
             self.ocr_pages[number] = words
             self.tell(f'OCR pronto na página {number + 1} do PDF. '
-                                    'Desative a Mão e selecione o texto.')
+                                    f'Desative a Mão e selecione o texto.{unsaved}')
         else:
             self.ocr_pages.pop(number, None)
             self.tell(f'O OCR não encontrou texto na página {number + 1} do PDF.')
@@ -1221,7 +1451,7 @@ class App:
             self.show_library()
             if self.library is None:
                 return
-        if not self.confirm_discard_divisions() or not self.confirm_notes():
+        if not self.confirm_notes():
             return
         self.stop_auto_scroll()
         self.save_reading_position()
@@ -1238,8 +1468,8 @@ class App:
                 number = case_identity(Path(path).stem, pdf)
                 if number and old_number and number != old_number:
                     raise ValueError('Os números dos processos são diferentes. Confira a exportação.')
-                if self.library_key == base.key and not self.division_history:
-                    old_groups = self.groups
+                if self.library_key == base.key:
+                    old_groups = self.base_groups
                 else:
                     old_groups, _ = index(old)
                 store = self.records_for(base.key)
@@ -1285,7 +1515,7 @@ class App:
             self.update_document_status()
             self.show_reader()
             return
-        if not confirmed and (not self.confirm_discard_divisions() or not self.confirm_notes()):
+        if not confirmed and not self.confirm_notes():
             self.finish_loading()
             return
         self.set_loading('Abrindo PDF…' if prepared else 'Indexando PDF…')
@@ -1322,13 +1552,12 @@ class App:
         self.notes_unavailable = False
         self.hide_message()
         self.page_records = None
-        self.ocr_pages.clear()
         if self.content_search:
             self.content_search.reset()
-        self.groups = groups
+        self.base_groups = groups
         self.g = None
         self.index_alerts = len(issues)
-        self.division_history.clear()
+        self.load_saved_work()
         self.update_document_status()
         self.show_reader()
         self.show_pdf_page(resume)
@@ -1338,11 +1567,54 @@ class App:
             self.tell(f'Versão {entry.revision} • {entry.new_label}. '
                       'Use Somente peças novas para conferir.')
 
+    def load_saved_work(self):
+        self.ocr_pages = {}
+        self.groups = self.base_groups
+        self.division_history = []
+        self.skipped_corrections = 0
+        try:
+            store = self.get_page_records()
+            self.ocr_pages = store.ocr()
+            saved = store.corrections(self.library_key)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            messagebox.showerror('Erro ao recuperar OCR e correções', str(error), parent=self.r)
+            return
+        for ident, _, _, pieces, _ in saved:
+            groups = corrected_groups(self.groups, pieces)
+            if groups is None:
+                self.skipped_corrections += 1
+            else:
+                self.groups = groups
+                self.division_history.append((ident, pieces))
+
+    def reload_saved_work(self, pages=None):
+        if self.doc is None:
+            return
+        page = self.g['pages'][self.pos]
+        if pages and not pages[0] <= page <= pages[-1]:
+            page = pages[0]
+        self.load_saved_work()
+        position, group = self.find_pdf_page(page)
+        self.show_corrected_group(group, position)
+        self.update_ocr_button()
+
+    def show_history(self):
+        self.stop_auto_scroll()
+        document = self.library_key if self.reader.winfo_ismapped() else None
+        try:
+            titles = {entry.key: entry.case_number or entry.title
+                      for entry in self.library.entries()} if self.library else {}
+            HistoryDialog(self, self.records_for(document or ''), document, titles)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            messagebox.showerror('Erro ao abrir histórico', str(error), parent=self.r)
+
     def document_status(self):
         status = (f'{len(self.doc)} páginas • {len(self.groups)} blocos • '
                   f'{self.index_alerts} alertas na leitura automática')
         if self.division_history:
-            status += f' • {len(self.division_history)} correções nesta sessão'
+            status += f' • {len(self.division_history)} correções de divisão'
+        if self.skipped_corrections:
+            status += f' • {self.skipped_corrections} correções salvas sem correspondência'
         if self.current_entry and self.current_entry.revision > 1:
             entry = self.current_entry
             status += (f'\nVersão {entry.revision} • {entry.new_label} • '
@@ -1355,7 +1627,7 @@ class App:
         return status
 
     def update_document_status(self):
-        if self.index_alerts or self.division_history:
+        if self.index_alerts or self.division_history or self.skipped_corrections:
             self.tell(self.document_status().splitlines()[0])
 
     def show_content_search(self, _=None):
@@ -1434,15 +1706,8 @@ class App:
         except (OSError, sqlite3.Error) as error:
             messagebox.showerror('Erro ao abrir favoritos', str(error), parent=self.r)
 
-    def confirm_discard_divisions(self):
-        return not self.division_history or messagebox.askyesno(
-            'Descartar correções?',
-            'As correções manuais ficam nesta sessão. Descartar as correções?',
-            parent=self.r,
-        )
-
     def close(self):
-        if self.confirm_discard_divisions() and self.confirm_notes():
+        if self.confirm_notes():
             self.save_reading_position()
             if self.doc is not None:
                 self.doc.close()
@@ -1491,7 +1756,7 @@ class App:
             return
         first = dict(self.g, pages=self.g['pages'][:position], numbers=self.g['numbers'][:position])
         second = self.group_with_id(self.g['pages'][position:], ident)
-        self.apply_division(index, index + 1, [first, second], second, 0)
+        self.apply_division('Divisão', [first, second])
 
     def group_with_id(self, pages, ident):
         known = next((group for group in self.groups if group['id'] == ident), None)
@@ -1504,8 +1769,7 @@ class App:
             return
         ident = self.ask_piece_id('Qual é o ID correto desta peça?', self.g['id'])
         if ident is not None and ident != self.g['id']:
-            updated = self.group_with_id(self.g['pages'], ident)
-            self.apply_division(index, index + 1, [updated], updated, self.pos)
+            self.apply_division('Troca de ID', [self.group_with_id(self.g['pages'], ident)])
 
     def merge_group(self, delta):
         bounds = self.merge_bounds(delta)
@@ -1521,19 +1785,25 @@ class App:
         if ident is None:
             return
         pages = first['pages'] + second['pages']
-        merged = self.group_with_id(pages, ident)
-        position = pages.index(self.g['pages'][self.pos])
-        self.apply_division(start, end + 1, [merged], merged, position)
+        self.apply_division('União', [self.group_with_id(pages, ident)])
 
-    def apply_division(self, start, stop, replacements, selected, position):
-        self.division_history.append((self.groups, self.g, self.pos))
-        self.groups = self.groups[:start] + replacements + self.groups[stop:]
-        self.show_corrected_group(selected, position)
+    def apply_division(self, kind, replacements):
+        try:
+            self.get_page_records().add_correction(kind, replacements)
+        except (OSError, sqlite3.Error) as error:
+            messagebox.showerror('Erro ao salvar a correção', str(error), parent=self.r)
+            return
+        self.reload_saved_work()
 
     def undo_division(self):
         if self.division_history:
-            self.groups, selected, position = self.division_history.pop()
-            self.show_corrected_group(selected, position)
+            ident, pieces = self.division_history[-1]
+            try:
+                self.get_page_records().forget((), [ident])
+            except (OSError, sqlite3.Error) as error:
+                messagebox.showerror('Erro ao desfazer a correção', str(error), parent=self.r)
+                return
+            self.reload_saved_work(pieces[0]['pages'] + pieces[-1]['pages'])
 
     def show_corrected_group(self, selected, position):
         if self.content_search:

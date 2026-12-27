@@ -1,5 +1,5 @@
 ﻿; Compilado por empacotar.ps1.
-#define Versao "0.4.2"
+#define Versao "0.5.0"
 
 [Setup]
 ; O AppId identifica o aplicativo nas atualizações e deve permanecer o mesmo.
@@ -47,6 +47,7 @@ Source: "instalador.iss"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
 Source: "library.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
 Source: "ocr_windows.ps1"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
 Source: "reader_ui.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
+Source: "test_app.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
 Source: "updates.py"; DestDir: "{app}\codigo-fonte"; Flags: ignoreversion
 
 [Icons]

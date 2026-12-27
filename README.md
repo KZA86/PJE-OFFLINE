@@ -2,7 +2,7 @@
 
 Leitor de autos para Windows. Abra o PDF integral exportado do PJe, localize uma peça pelo ID e copie a referência da página que está lendo. A leitura e o OCR funcionam no próprio computador.
 
-**Versão 0.4.2** · [Manual e histórico de versões](LEIA-ME.txt)
+**Versão 0.5.0** · [Manual e histórico de versões](LEIA-ME.txt)
 
 ## Como começar
 
@@ -41,7 +41,9 @@ Cada peça tem paginação própria. Use o campo **Peça** para navegar dentro d
 
 A biblioteca guarda uma cópia do PDF e sua miniatura em `%LOCALAPPDATA%\PJe Offline\Biblioteca`. As anotações e os favoritos ficam no perfil local do Windows e são vinculados ao conteúdo do PDF. Importar uma cópia idêntica recupera esses registros. Ao atualizar os autos, cada versão guarda seu próprio conjunto de marcações.
 
-O reconhecimento de texto por OCR vale durante a sessão. A busca considera a camada de texto do arquivo e as páginas que você já processou por OCR. A qualidade da digitalização e o formato do índice e dos rodapés podem afetar os resultados. Confira o ID e a paginação antes de citar uma peça. As correções manuais de divisão valem durante a sessão.
+O texto reconhecido por OCR e as correções de divisão também ficam salvos no perfil local, vinculados ao conteúdo do PDF, e voltam ao reabrir o processo. Ao atualizar os autos, o OCR acompanha as páginas idênticas. As correções de divisão ficam na versão em que foram feitas. A busca considera a camada de texto do arquivo e as páginas que você já processou por OCR. A qualidade da digitalização e o formato do índice e dos rodapés podem afetar os resultados. Confira o ID e a paginação antes de citar uma peça.
+
+Para ver, excluir ou limpar esses registros, abra **Histórico** na biblioteca ou **Histórico de OCR e correções** no menu de ferramentas. **Limpar cache de OCR** apaga só o texto reconhecido, e **Limpar tudo** apaga também as correções. As anotações, os favoritos e os PDFs são mantidos.
 
 ## Executar pelo código e gerar o instalador
 
@@ -54,6 +56,8 @@ powershell -ExecutionPolicy Bypass -File empacotar.ps1
 ```
 
 O arquivo sai na pasta `dist`. O número da versão fica no início de `instalador.iss`.
+
+Para executar os testes, use `py -3 -m unittest`.
 
 ## Histórico
 

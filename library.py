@@ -200,7 +200,7 @@ class LocalLibrary:
 
 
 class LibraryHome(ttk.Frame):
-    def __init__(self, root, open_entry, import_pdf, update_entry=None):
+    def __init__(self, root, open_entry, import_pdf, update_entry=None, show_history=None):
         super().__init__(root, padding=24)
         self.open_entry = open_entry
         self.update_entry = update_entry
@@ -213,6 +213,8 @@ class LibraryHome(ttk.Frame):
         ttk.Label(toolbar, text='Biblioteca de processos',
                   font=('Segoe UI', 19, 'bold')).pack(side='left')
         ttk.Button(toolbar, text='Importar PDF', command=import_pdf).pack(side='right')
+        if show_history:
+            ttk.Button(toolbar, text='Histórico', command=show_history).pack(side='right', padx=6)
         self.feedback = ttk.Label(self)
         self.feedback.pack(anchor='w', pady=(0, 9))
 

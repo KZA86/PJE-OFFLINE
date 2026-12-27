@@ -1,4 +1,4 @@
-AUTOS | PJe Offline — versão 0.4.2
+AUTOS | PJe Offline — versão 0.5.0
 
 No Windows, execute o PJe-Offline-Setup e abra o PJe Offline pelo menu
 Iniciar. Para atualizar, feche o leitor e execute o instalador novo.
@@ -84,12 +84,12 @@ terminar, desative a Mão e selecione e copie o texto normalmente.
 Use Refazer OCR para executar novamente o reconhecimento da página
 e substituir o resultado anterior.
 O OCR usa o recurso de reconhecimento de texto em Português do Windows
-e funciona localmente. O resultado vale para a página atual durante
-a sessão e o PDF original permanece intacto.
+e funciona localmente. O resultado fica salvo no perfil do Windows e volta
+ao reabrir o processo. O PDF original permanece intacto.
 Use Buscar no PDF ou Ctrl+F para pesquisar o conteúdo de todas as
 peças. A lista mostra um trecho por página encontrada. Dê duplo clique
 ou pressione Enter em um resultado para abrir a página correspondente.
-A busca inclui o texto reconhecido por OCR nesta sessão. Páginas
+A busca inclui o texto já reconhecido por OCR. Páginas
 digitalizadas sem texto precisam passar pelo OCR antes da busca.
 
 Clique em Favoritos e depois em Favoritar pág. para marcar a página
@@ -119,9 +119,20 @@ Para corrigir uma divisão, selecione uma peça e abra Corrigir divisões.
 Em Dividir na página atual, a página exibida passa a ser a primeira
 página da nova peça. Também é possível unir peças vizinhas na ordem
 original do PDF, trocar o ID ou desfazer a última correção.
-As correções valem para a leitura e a exportação durante a sessão.
-Ao fechar o leitor ou abrir outro PDF, as correções são descartadas
-mediante confirmação.
+As correções valem para a leitura e a exportação, ficam salvas e voltam
+ao reabrir o processo. Elas pertencem à versão dos autos em que foram
+feitas. Ao atualizar os autos, confira a divisão na nova versão.
+
+Histórico de OCR e correções
+
+Abra Histórico na biblioteca ou Histórico de OCR e correções no menu de
+três pontos. No leitor, a lista mostra o PDF aberto. Marque Mostrar todos
+os processos para ver os demais. Dê duplo clique para ir à página.
+Excluir selecionados remove os itens marcados. Se outras correções foram
+feitas depois nas mesmas páginas, elas também são excluídas, com aviso.
+Limpar cache de OCR apaga o texto reconhecido e mantém as correções.
+Limpar tudo apaga os dois. A exclusão pede confirmação e não pode ser
+desfeita. As anotações, os favoritos e os PDFs são mantidos.
 
 Licença
 
@@ -133,6 +144,11 @@ O programa usa o PyMuPDF, da Artifex Software, também sob a AGPL 3:
 https://github.com/pymupdf/PyMuPDF
 
 Histórico de versões
+
+0.5.0
+- OCR e correções de divisão salvos entre as sessões.
+- Histórico para consultar, excluir itens e limpar o cache de OCR.
+- Na atualização dos autos, o OCR acompanha as páginas idênticas.
 
 0.4.2
 - Adoção da licença AGPL 3, com o código-fonte incluído na instalação.

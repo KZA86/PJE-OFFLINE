@@ -111,7 +111,8 @@ def compare_editions(old, old_groups, new, new_groups, store, position):
     notes = set(store.list())
     favorites = set(store.favorites())
     marked = notes | favorites
-    mapping = map_pages(old, old_groups, new, new_groups, marked | {position})
+    recognized = {page for _, page, _, _ in store.ocr_list(store.document_key)}
+    mapping = map_pages(old, old_groups, new, new_groups, marked | recognized | {position})
     resume = mapping.get(position, 0)
     return Comparison(
         store, mapping, added, tuple(sorted(earlier - latest)),
